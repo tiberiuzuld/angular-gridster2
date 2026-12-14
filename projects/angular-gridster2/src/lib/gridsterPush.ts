@@ -24,6 +24,7 @@ export class GridsterPush {
     fromSouth: [this.tryNorth, this.tryEast, this.tryWest]
   };
   private iteration = 0;
+  private readonly activePushes = new Set<GridsterItem>();
 
   constructor(private gridsterItem: GridsterItem) {
     this.gridster = gridsterItem.gridster;
@@ -118,16 +119,13 @@ export class GridsterPush {
         return a.$item().y - b.$item().y || a.$item().x - b.$item().x;
       }
     });
-    let i = 0;
-    let itemCollision: GridsterItem;
     let makePush = true;
-    const pushedItems: GridsterItem[] = [];
-    for (; i < conflicts.length; i++) {
-      itemCollision = conflicts[i];
-      if (itemCollision === this.gridsterItem) {
-        continue;
-      }
-      if (!itemCollision.canBeDragged()) {
+    // Each child records its own pushes before we record that child.
+    const start = this.pushedItemsOrder.length;
+    this.activePushes.add(gridsterItem);
+    for (const itemCollision of conflicts) {
+      // The dragged item and its active push chain already occupy their target cells.
+      if (this.activePushes.has(itemCollision) || !itemCollision.canBeDragged()) {
         makePush = false;
         break;
       }
@@ -137,30 +135,18 @@ export class GridsterPush {
         makePush = false;
         break;
       }
-      if (this.tryPattern[direction][0].call(this, itemCollision, gridsterItem)) {
-        this.pushedItemsOrder.push(itemCollision);
-        pushedItems.push(itemCollision);
-      } else if (this.tryPattern[direction][1].call(this, itemCollision, gridsterItem)) {
-        this.pushedItemsOrder.push(itemCollision);
-        pushedItems.push(itemCollision);
-      } else if (this.tryPattern[direction][2].call(this, itemCollision, gridsterItem)) {
-        this.pushedItemsOrder.push(itemCollision);
-        pushedItems.push(itemCollision);
-      } else {
+      if (!this.tryPattern[direction].some(tryPush => tryPush.call(this, itemCollision, gridsterItem))) {
         makePush = false;
         break;
       }
+      this.pushedItemsOrder.push(itemCollision);
     }
+    this.activePushes.delete(gridsterItem);
     if (!makePush) {
-      i = this.pushedItemsOrder.lastIndexOf(pushedItems[0]);
-      if (i > -1) {
-        let j = this.pushedItemsOrder.length - 1;
-        for (; j >= i; j--) {
-          itemCollision = this.pushedItemsOrder[j];
-          this.pushedItemsOrder.pop();
-          this.removeFromTempPushed(itemCollision);
-          this.removeFromPushedItem(itemCollision);
-        }
+      while (this.pushedItemsOrder.length > start) {
+        const itemCollision = this.pushedItemsOrder.pop()!;
+        this.removeFromTempPushed(itemCollision);
+        this.removeFromPushedItem(itemCollision);
       }
     }
     this.iteration++;
@@ -285,9 +271,8 @@ export class GridsterPush {
     const i = this.pushedItems.indexOf(gridsterItem);
     if (i > -1) {
       this.pushedItemsPath[i].pop();
-      if (!this.pushedItemsPath.length) {
-        this.pushedItems.splice(i, 1);
-        this.pushedItemsPath.splice(i, 1);
+      if (this.pushedItemsPath[i].length < 2) {
+        this.removeFromPushed(i);
       }
     }
   }

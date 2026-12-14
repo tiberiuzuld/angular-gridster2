@@ -16,7 +16,9 @@ export class GridsterSwap {
   swapItems(): void {
     if (this.gridster.$options().swap) {
       this.checkSwapBack();
-      this.checkSwap(this.gridsterItem);
+      if (!this.swapedItem) {
+        this.checkSwap(this.gridsterItem);
+      }
     }
   }
 
@@ -28,7 +30,11 @@ export class GridsterSwap {
       const y: number = $item.y;
       $item.x = item.x || 0;
       $item.y = item.y || 0;
-      if (this.gridster.checkCollision($item)) {
+      // A later push may now occupy the dragged item's original cells.
+      if (
+        this.gridster.checkCollision($item) ||
+        this.gridster.findItemsWithItem(this.gridsterItem.item()).some(other => other !== this.gridsterItem)
+      ) {
         $item.x = x;
         $item.y = y;
       } else {
@@ -70,6 +76,10 @@ export class GridsterSwap {
     if (gridsterItemCollision && gridsterItemCollision !== true && gridsterItemCollision.canBeDragged()) {
       const gridsterItemCollide: GridsterItem = gridsterItemCollision;
       const collide$item = gridsterItemCollide.$item();
+      // A pushed item can still move back along its path before drop.
+      if (collide$item.x !== gridsterItemCollide.item().x || collide$item.y !== gridsterItemCollide.item().y) {
+        return;
+      }
       const copyX = $item.x;
       const copyCollisionX = collide$item.x;
       const copyCollisionY = collide$item.y;

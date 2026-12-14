@@ -58,6 +58,7 @@ describe('GridsterDraggable', () => {
       renderer
     };
     const gridsterItem = {
+      isMoving: { set: vi.fn() },
       gridster,
       renderer,
       el: document.createElement('div'),
