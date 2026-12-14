@@ -1,7 +1,7 @@
 import { ChangeDetectorRef, NgZone } from '@angular/core';
 
 import { Gridster } from './gridster';
-import { DirTypes } from './gridsterConfig';
+import { DirTypes, GridType } from './gridsterConfig';
 import { GridsterItem } from './gridsterItem';
 import { GridsterPush } from './gridsterPush';
 import { cancelScroll, scroll } from './gridsterScroll';
@@ -99,7 +99,6 @@ export class GridsterDraggable {
     e.preventDefault();
 
     this.resetLastMouse(e);
-
     this.zone.runOutsideAngular(() => {
       this.mousemove = this.gridsterItem.renderer.listen('document', 'mousemove', this.dragMove);
       this.touchmove = this.gridster.renderer.listen(this.gridster.el, 'touchmove', this.dragMove);
@@ -149,56 +148,7 @@ export class GridsterDraggable {
     GridsterUtils.checkTouchEvent(e);
 
     // get the directions of the mouse event
-    let directions = this.getDirections(e);
-
-    const $options = this.gridster.$options();
-    if ($options.enableBoundaryControl) {
-      // prevent moving up at the top of gridster
-      if (
-        directions.includes(Direction.UP) &&
-        this.gridsterItem.el.getBoundingClientRect().top < this.gridster.el.getBoundingClientRect().top + (this.outerMarginTop ?? this.margin)
-      ) {
-        directions = directions.filter(direction => direction != Direction.UP);
-        e = new MouseEvent(e.type, {
-          clientX: e.clientX,
-          clientY: this.lastMouse.clientY
-        });
-      }
-      // prevent moving left at the leftmost column of gridster
-      if (
-        directions.includes(Direction.LEFT) &&
-        this.gridsterItem.el.getBoundingClientRect().left < this.gridster.el.getBoundingClientRect().left + (this.outerMarginLeft ?? this.margin)
-      ) {
-        directions = directions.filter(direction => direction != Direction.LEFT);
-        e = new MouseEvent(e.type, {
-          clientX: this.lastMouse.clientX,
-          clientY: e.clientY
-        });
-      }
-      // prevent moving right at the rightmost column of gridster
-      if (
-        directions.includes(Direction.RIGHT) &&
-        this.gridsterItem.el.getBoundingClientRect().right > this.gridster.el.getBoundingClientRect().right - (this.outerMarginRight ?? this.margin)
-      ) {
-        directions = directions.filter(direction => direction != Direction.RIGHT);
-        e = new MouseEvent(e.type, {
-          clientX: this.lastMouse.clientX,
-          clientY: e.clientY
-        });
-      }
-      // prevent moving down at the bottom of gridster
-      if (
-        directions.includes(Direction.DOWN) &&
-        this.gridsterItem.el.getBoundingClientRect().bottom >
-          this.gridster.el.getBoundingClientRect().bottom - (this.outerMarginBottom ?? this.margin)
-      ) {
-        directions = directions.filter(direction => direction != Direction.DOWN);
-        e = new MouseEvent(e.type, {
-          clientX: e.clientX,
-          clientY: this.lastMouse.clientY
-        });
-      }
-    }
+    const directions = this.getDirections(e);
 
     // do not change item location when there is no direction to go
     if (directions.length) {
@@ -216,6 +166,9 @@ export class GridsterDraggable {
       this.calculateItemPositionWithScale(e, options.scale);
     } else {
       this.calculateItemPositionWithoutScale(e);
+    }
+    if (this.gridster.$options().enableBoundaryControl) {
+      this.keepInsideGrid();
     }
     this.calculateItemPosition();
     this.lastMouse.clientX = e.clientX;
@@ -492,6 +445,40 @@ export class GridsterDraggable {
       directions.push(Direction.LEFT);
     }
     return directions;
+  }
+
+  /**
+   * Limits the dragged position to the grid. The limit is applied to the position itself, in the grid's
+   * own coordinates, so one fast move cannot carry the item over the edge. On an axis where the drag
+   * auto-scrolls the grid, the limit is the last possible row or column, so the item can still reach
+   * the visible edge, scroll and extend the grid. On any other axis it is the part of the grid that is
+   * visible. Neither depends on where the dragged item is, so the limit does not move with it.
+   */
+  private keepInsideGrid(): void {
+    const $options = this.gridster.$options();
+    const el = this.gridster.el;
+    const type = $options.gridType;
+    const outer = (value: number | null): number => ($options.outerMargin ? (value ?? this.margin) : 0);
+    // a grid that sets its own size grows with its content and never scrolls
+    const autoScrollsX =
+      !$options.setGridSize &&
+      !$options.disableScrollHorizontal &&
+      (type === GridType.Fixed || type === GridType.ScrollHorizontal || type === GridType.HorizontalFixed);
+    const autoScrollsY =
+      !$options.setGridSize &&
+      !$options.disableScrollVertical &&
+      (type === GridType.Fixed || type === GridType.ScrollVertical || type === GridType.VerticalFixed);
+    // scrollLeft is negative in a right-to-left grid, where left is measured from the right edge
+    const minLeft = autoScrollsX ? 0 : Math.abs(el.scrollLeft);
+    const minTop = autoScrollsY ? 0 : el.scrollTop;
+    const limitX = autoScrollsX
+      ? $options.maxCols * this.gridster.curColWidth - this.margin
+      : minLeft + el.clientWidth - outer(this.outerMarginLeft) - outer(this.outerMarginRight);
+    const limitY = autoScrollsY
+      ? $options.maxRows * this.gridster.curRowHeight - this.margin
+      : minTop + el.clientHeight - outer(this.outerMarginTop) - outer(this.outerMarginBottom);
+    this.left = Math.max(minLeft, Math.min(this.left, limitX - this.width));
+    this.top = Math.max(minTop, Math.min(this.top, limitY - this.height));
   }
 
   private resetLastMouse(e?: MouseEvent): void {
