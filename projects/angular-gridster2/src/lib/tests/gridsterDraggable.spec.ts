@@ -67,6 +67,7 @@ describe('GridsterDraggable', () => {
       height: 100,
       item: vi.fn(() => item),
       $item: vi.fn(() => $item),
+      isMoving: { set: vi.fn() },
       setSize: vi.fn(),
       checkItemChanges: vi.fn()
     };
