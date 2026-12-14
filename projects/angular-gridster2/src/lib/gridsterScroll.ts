@@ -23,16 +23,12 @@ let maxScrollY = Infinity;
  * "requestAnimation" frame is widely supported, but some server engines,
  * such as deno currently do not support it so we do a fallback to setTimeout
  */
-let requestAnimation: (callback: (timestamp: number) => void) => number;
-let cancelAnimation: (id: number) => void;
+const hasAnimationFrame = (): boolean => typeof window.requestAnimationFrame === 'function' && typeof window.cancelAnimationFrame === 'function';
 
-if (window.requestAnimationFrame && window.cancelAnimationFrame) {
-  requestAnimation = window.requestAnimationFrame;
-  cancelAnimation = window.cancelAnimationFrame;
-} else {
-  requestAnimation = callback => setTimeout(() => callback(Date.now()), 50);
-  cancelAnimation = id => clearTimeout(id);
-}
+const requestAnimation = (callback: (timestamp: number) => void): number =>
+  hasAnimationFrame() ? window.requestAnimationFrame(callback) : (setTimeout(() => callback(Date.now()), 50) as unknown as number);
+
+const cancelAnimation = (id: number): void => (hasAnimationFrame() ? window.cancelAnimationFrame(id) : clearTimeout(id));
 
 type Position = Pick<MouseEvent, 'clientX' | 'clientY'>;
 
@@ -127,7 +123,7 @@ function startVerticalScroll(sign: number, calculateItemPosition: CalculatePosit
       return;
     }
 
-    if (!gridsterElement || (sign === -1 && gridsterElement.scrollTop - scrollSpeed < 0)) {
+    if (!gridsterElement) {
       cancelVerticalScroll();
       return;
     }
@@ -135,18 +131,29 @@ function startVerticalScroll(sign: number, calculateItemPosition: CalculatePosit
     const delta = (timestamp - lastUpdate) / intervalDuration;
     lastUpdate = timestamp;
 
-    const top = sign * Math.round(scrollSpeed * delta);
+    let top = sign * Math.round(scrollSpeed * delta);
+    let reachedEnd = false;
 
-    // check if maximum scroll position is reached
-    if (scrollS && gridsterElement.scrollTop + top > maxScrollY) {
-      cancelVerticalScroll();
-      return;
+    // clamp top to the remaining distance, never scrolling backwards
+    if (scrollN && gridsterElement.scrollTop + top <= 0) {
+      top = Math.min(0, -gridsterElement.scrollTop);
+      reachedEnd = true;
+    } else if (scrollS && gridsterElement.scrollTop + top > maxScrollY) {
+      top = Math.max(0, maxScrollY - gridsterElement.scrollTop);
+      reachedEnd = true;
     }
 
-    gridsterElement.scrollTop += top;
-    lastMouseY += top;
-    calculateItemPosition({ clientX: lastMouseX, clientY: lastMouseY });
-    animationV = requestAnimation(callback);
+    if (top !== 0) {
+      gridsterElement.scrollTop += top;
+      lastMouseY += top;
+      calculateItemPosition({ clientX: lastMouseX, clientY: lastMouseY });
+    }
+
+    if (reachedEnd) {
+      cancelVerticalScroll();
+    } else {
+      animationV = requestAnimation(callback);
+    }
   };
   animationV = requestAnimation(callback);
 }
