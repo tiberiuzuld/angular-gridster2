@@ -148,15 +148,9 @@ export class Gridster implements OnInit, OnDestroy {
   }
 
   private resize(): void {
-    let height: number;
-    let width: number;
-    if (this.$options().gridType === 'fit' && !this.mobile) {
-      width = this.el.offsetWidth;
-      height = this.el.offsetHeight;
-    } else {
-      width = this.el.clientWidth;
-      height = this.el.clientHeight;
-    }
+    // has to measure exactly like setGridSize(): comparing a client size with a stored offset size
+    // reports a change on every pass when the element has a border or a scrollbar, and never settles
+    const { width, height } = this.measureGridSize();
     if ((width !== this.curWidth || height !== this.curHeight) && this.checkIfToResize()) {
       this.onResize();
     }
@@ -216,19 +210,18 @@ export class Gridster implements OnInit, OnDestroy {
   }
 
   setGridSize(): void {
-    const el = this.el;
-    let width: number;
-    let height: number;
-    const $options = this.$options();
-    if ($options.setGridSize || ($options.gridType === GridType.Fit && !this.mobile)) {
-      width = el.offsetWidth;
-      height = el.offsetHeight;
-    } else {
-      width = el.clientWidth;
-      height = el.clientHeight;
-    }
+    const { width, height } = this.measureGridSize();
     this.curWidth = width;
     this.curHeight = height;
+  }
+
+  private measureGridSize(): { width: number; height: number } {
+    const el = this.el;
+    const $options = this.$options();
+    if ($options.setGridSize || ($options.gridType === GridType.Fit && !this.mobile)) {
+      return { width: el.offsetWidth, height: el.offsetHeight };
+    }
+    return { width: el.clientWidth, height: el.clientHeight };
   }
 
   setGridDimensions(): void {
@@ -347,8 +340,8 @@ export class Gridster implements OnInit, OnDestroy {
       this.renderer.removeClass(this.el, 'display-grid');
     }
     this.setGridDimensions();
-    this.gridColumns.length = Gridster.getNewArrayLength(this.columns, this.curWidth, this.curColWidth);
-    this.gridRows.length = Gridster.getNewArrayLength(this.rows, this.curHeight, this.curRowHeight);
+    this.gridColumns.length = Gridster.getNewArrayLength(this.columns, this.curWidth, this.curColWidth, $options.maxCols);
+    this.gridRows.length = Gridster.getNewArrayLength(this.rows, this.curHeight, this.curRowHeight, $options.maxRows);
     this.cdRef.markForCheck();
   }
 
@@ -619,9 +612,13 @@ export class Gridster implements OnInit, OnDestroy {
 
   // ------ End of functions for swapWhileDragging option
 
+  /**
+   * number of grid lines to draw: enough to fill the available space, but never past the grid limit,
+   * because items cannot be placed there
+   */
   // eslint-disable-next-line @typescript-eslint/member-ordering
-  private static getNewArrayLength(length: number, overallSize: number, size: number): number {
-    const newLength = Math.max(length, Math.floor(overallSize / size));
+  private static getNewArrayLength(length: number, overallSize: number, size: number, max: number): number {
+    const newLength = Math.max(length, Math.min(Math.floor(overallSize / size), max));
 
     if (newLength < 0) {
       return 0;
