@@ -65,14 +65,23 @@ export class GridsterDraggable {
   ) {}
 
   destroy(): void {
-    if (this.gridster.previewStyle) {
+    if (typeof this.mouseup === 'function' && this.gridster) {
+      // destroyed mid-drag: no stop event will reach this instance anymore
+      cancelScroll();
+      this.push?.restoreItems();
+      this.swap?.restoreSwapItem();
+      this.push?.destroy();
+      this.swap?.destroy();
+      this.push = this.swap = null!;
+      this.gridster.dragInProgress = false;
+      this.gridster.movingItem = null;
+    }
+    if (this.gridster?.previewStyle) {
       this.gridster.previewStyle(true);
     }
+    this.removeStartListeners();
+    this.removeDragListeners();
     this.gridsterItem = this.gridster = this.collision = null!;
-    if (this.mousedown) {
-      this.mousedown();
-      this.touchstart();
-    }
   }
 
   dragStart(e: MouseEvent): void {
@@ -239,16 +248,12 @@ export class GridsterDraggable {
       e.stopPropagation();
       e.preventDefault();
     }
+    if (!this.gridster || !this.gridsterItem) {
+      return;
+    }
 
     cancelScroll();
-    this.cancelOnBlur();
-    this.mousemove();
-    this.mouseup();
-    this.mouseleave();
-    this.contextmenu();
-    this.touchmove();
-    this.touchend();
-    this.touchcancel();
+    this.removeDragListeners();
     this.gridsterItem.renderer.removeClass(this.gridsterItem.el, 'gridster-item-moving');
     this.gridsterItem.isMoving.set(false);
     this.gridster.dragInProgress = false;
@@ -273,6 +278,32 @@ export class GridsterDraggable {
   dragStopOnContextMenu = (e: MouseEvent): void => {
     this.dragStop(e, false);
   };
+
+  private removeStartListeners(): void {
+    this.mousedown?.();
+    this.touchstart?.();
+    this.mousedown = this.touchstart = null!;
+  }
+
+  private removeDragListeners(): void {
+    this.cancelOnBlur?.();
+    this.mousemove?.();
+    this.mouseup?.();
+    this.mouseleave?.();
+    this.contextmenu?.();
+    this.touchmove?.();
+    this.touchend?.();
+    this.touchcancel?.();
+    this.cancelOnBlur =
+      this.mousemove =
+      this.mouseup =
+      this.mouseleave =
+      this.contextmenu =
+      this.touchmove =
+      this.touchend =
+      this.touchcancel =
+        null!;
+  }
 
   cancelDrag = (): void => {
     this.gridsterItem.$item().x = this.gridsterItem.item().x || 0;

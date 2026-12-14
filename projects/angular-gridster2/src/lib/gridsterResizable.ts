@@ -80,7 +80,19 @@ export class GridsterResizable {
   ) {}
 
   destroy(): void {
+    if (typeof this.mouseup === 'function' && this.gridster) {
+      // destroyed mid-resize: no stop event will reach this instance anymore
+      cancelScroll();
+      this.push?.restoreItems();
+      this.pushResize?.restoreItems();
+      this.push?.destroy();
+      this.pushResize?.destroy();
+      this.push = this.pushResize = null!;
+      this.gridster.dragInProgress = false;
+      this.gridster.movingItem = null;
+    }
     this.gridster?.previewStyle();
+    this.removeDragListeners();
     this.gridster = this.gridsterItem = null!;
   }
 
@@ -237,20 +249,14 @@ export class GridsterResizable {
   };
 
   dragStop = (e: MouseEvent): void => {
-    if (!this.gridster || !this.push || !this.pushResize) {
+    if (!this.gridster || !this.gridsterItem || !this.push || !this.pushResize) {
       return;
     }
 
     e.stopPropagation();
     e.preventDefault();
     cancelScroll();
-    this.mousemove();
-    this.mouseup();
-    this.mouseleave();
-    this.cancelOnBlur();
-    this.touchmove();
-    this.touchend();
-    this.touchcancel();
+    this.removeDragListeners();
     this.gridster.dragInProgress = false;
     this.resizeEventScrollType = {
       west: false,
@@ -274,6 +280,17 @@ export class GridsterResizable {
       }
     });
   };
+
+  private removeDragListeners(): void {
+    this.mousemove?.();
+    this.mouseup?.();
+    this.mouseleave?.();
+    this.cancelOnBlur?.();
+    this.touchmove?.();
+    this.touchend?.();
+    this.touchcancel?.();
+    this.mousemove = this.mouseup = this.mouseleave = this.cancelOnBlur = this.touchmove = this.touchend = this.touchcancel = null!;
+  }
 
   cancelResize = (): void => {
     const push = this.push;
