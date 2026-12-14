@@ -61,4 +61,19 @@ describe('gridsterRenderer service', () => {
       expect(styles['margin-right']).toBeUndefined();
     });
   });
+
+  it('ends display grid rows with the last column when the grid has an outer margin', () => {
+    const gridster = {
+      $options: signal({ margin: 10, outerMargin: true, useTransformPositioning: true }),
+      gridColumns: new Array(4),
+      gridRows: new Array(2),
+      curColWidth: 100,
+      curRowHeight: 50
+    };
+    const renderer = new GridsterRenderer(gridster as never);
+
+    // 4 columns of 90px with three 10px gaps
+    expect(renderer.getGridRowStyle(0).width).toBe('390px');
+    expect(renderer.getGridColumnStyle(3).width).toBe('90px');
+  });
 });

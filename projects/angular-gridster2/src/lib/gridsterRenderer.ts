@@ -153,13 +153,12 @@ export class GridsterRenderer {
   }
 
   getGridRowStyle(i: number): CommonGridStyle {
-    const $options = this.gridster.$options();
-    const margin = $options.margin;
-    const trailingMargin = $options.outerMargin ? margin : -margin;
+    const margin = this.gridster.$options().margin;
     // generates the new style
     const newPos: GridRowCachedStyle = {
       top: this.gridster.curRowHeight * i,
-      width: this.gridster.gridColumns.length * this.gridster.curColWidth + trailingMargin,
+      // rows start at the first column and end with the last one, which is a margin short of its cell
+      width: this.gridster.gridColumns.length * this.gridster.curColWidth - margin,
       height: this.gridster.curRowHeight - margin,
       style: {}
     };
