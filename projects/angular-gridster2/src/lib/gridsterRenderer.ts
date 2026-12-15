@@ -25,7 +25,12 @@ export class GridsterRenderer {
     if (this.gridster.mobile) {
       this.clearCellPosition(renderer, el);
       if ($options.keepFixedHeightInMobile) {
-        renderer.setStyle(el, 'height', (item.rows - 1) * $options.margin + item.rows * $options.fixedRowHeight + 'px');
+        // the same height as on desktop, where ignoreMarginInRow makes fixedRowHeight include the gap in the grid types with a fixed row height
+        const rowIncludesGap = $options.ignoreMarginInRow && ($options.gridType === GridType.Fixed || $options.gridType === GridType.VerticalFixed);
+        const height = rowIncludesGap
+          ? item.rows * $options.fixedRowHeight - $options.margin
+          : (item.rows - 1) * $options.margin + item.rows * $options.fixedRowHeight;
+        renderer.setStyle(el, 'height', height + 'px');
       } else {
         renderer.setStyle(el, 'height', (item.rows * this.gridster.curWidth) / item.cols + 'px');
       }

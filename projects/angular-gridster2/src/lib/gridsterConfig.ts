@@ -142,6 +142,11 @@ export type GridsterConfig = {
   emptyCellDragCallback?: (event: MouseEvent, item: GridsterItemConfig) => void;
   emptyCellDragMaxCols?: number;
   emptyCellDragMaxRows?: number;
+  /**
+   * Only for the fixed grid types: fixedRowHeight and fixedColWidth are the whole cell, the gap between
+   * items included, instead of the cell without the gap. An item is then rows * fixedRowHeight - margin
+   * high and cols * fixedColWidth - margin wide, instead of rows * fixedRowHeight + (rows - 1) * margin.
+   */
   ignoreMarginInRow?: boolean;
   dirType?: dirTypes;
 
