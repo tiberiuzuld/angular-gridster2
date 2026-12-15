@@ -77,6 +77,30 @@ describe('gridster component', () => {
     expect(gridsterComponent.el.style.height).toBe('210px');
   });
 
+  it('sizes a grid that sets its own size with its custom outer margins', async () => {
+    fixture.componentRef.setInput('options', {
+      gridType: 'fixed',
+      setGridSize: true,
+      outerMargin: true,
+      outerMarginLeft: 30,
+      outerMarginRight: 5,
+      outerMarginTop: 0,
+      outerMarginBottom: 40,
+      minCols: 2,
+      minRows: 2,
+      fixedColWidth: 100,
+      fixedRowHeight: 100,
+      mobileBreakpoint: 0,
+      margin: 10
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    // two 110px cells less the trailing margin: 210px, plus the outer margins of each side
+    expect(gridsterComponent.el.style.width).toBe('245px');
+    expect(gridsterComponent.el.style.height).toBe('250px');
+  });
+
   it('does not grow verticalFixed grid width on repeated layout', async () => {
     Object.defineProperty(gridsterComponent.el, 'offsetWidth', {
       configurable: true,
@@ -165,5 +189,265 @@ describe('gridster component', () => {
     // the element has room for 100 lines each way
     expect(gridsterComponent.gridColumns.length).toBe(5);
     expect(gridsterComponent.gridRows.length).toBe(8);
+  });
+
+  describe('size limits of loaded items', () => {
+    /** what the grid calls on its items when it lays out */
+    const layoutStubs = () => ({ setSize: vi.fn(), drag: { toggle: vi.fn() }, resize: { toggle: vi.fn() } });
+
+    function add(config: Record<string, unknown>, options: Record<string, unknown> = {}) {
+      gridsterComponent.grid.length = 0;
+      fixture.componentRef.setInput('options', { minItemCols: 2, maxItemCols: 4, minItemRows: 1, maxItemRows: 3, ...options });
+      fixture.detectChanges();
+      const item = { x: 0, y: 0, cols: 1, rows: 1, ...config };
+      const $item = { ...item };
+      const itemComponent = { item: () => item, $item: () => $item, itemChanged: vi.fn(), notPlaced: false, ...layoutStubs() };
+
+      gridsterComponent.addItem(itemComponent);
+      return { item, $item, itemComponent };
+    }
+
+    it('brings a saved size inside the grid limits and reports the change', () => {
+      const { item, $item, itemComponent } = add({ cols: 1, rows: 9 });
+
+      expect([$item.cols, $item.rows]).toEqual([2, 3]);
+      expect([item.cols, item.rows]).toEqual([2, 3]);
+      expect([$item.x, $item.y]).toEqual([0, 0]);
+      expect(itemComponent.itemChanged).toHaveBeenCalledOnce();
+      expect(itemComponent.notPlaced).toBe(false);
+    });
+
+    it('prefers the limits set on the item, also a limit of 0', () => {
+      expect(add({ cols: 1, minItemCols: 3 }).$item.cols).toBe(3);
+      expect(add({ cols: 9, maxItemCols: 6 }).$item.cols).toBe(6);
+      // the grid minimum is 2, but the item allows 1 column: the size is valid and stays
+      const explicitZero = add({ cols: 1, minItemCols: 0 });
+      expect(explicitZero.$item.cols).toBe(1);
+      expect(explicitZero.itemComponent.itemChanged).not.toHaveBeenCalled();
+    });
+
+    it('leaves a limit that is not a number alone', () => {
+      expect(add({ cols: 9, maxItemCols: null }).$item.cols).toBe(9);
+    });
+
+    it('leaves alone what it cannot fix', () => {
+      // -1 asks for the default size
+      expect(add({ x: -1, y: -1, cols: -1, rows: -1 }, { defaultItemCols: 3, defaultItemRows: 2 }).$item.cols).toBe(3);
+      // a minimum above the maximum has no valid size
+      expect(add({ cols: 1, minItemCols: 6 }).$item.cols).toBe(1);
+      // the limited size would break the area limit instead
+      expect(add({ cols: 1, rows: 1 }, { maxItemArea: 1 }).$item.cols).toBe(1);
+      // a size inside the limits is not touched
+      const untouched = add({ cols: 3, rows: 2 });
+      expect(untouched.itemComponent.itemChanged).not.toHaveBeenCalled();
+    });
+
+    it('names the item it could not place in the warning', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      fixture.componentRef.setInput('options', { maxCols: 1, maxRows: 1, minCols: 1, minRows: 1 });
+      fixture.detectChanges();
+      const first = { x: 0, y: 0, cols: 1, rows: 1 };
+      const second = { x: 0, y: 0, cols: 1, rows: 1 };
+      for (const item of [first, second]) {
+        const $item = { ...item };
+        gridsterComponent.addItem({ item: () => item, $item: () => $item, itemChanged: vi.fn(), notPlaced: false, ...layoutStubs() });
+      }
+
+      expect(warn).toHaveBeenCalled();
+      for (const [message] of warn.mock.calls) {
+        expect(message).toContain('\n{"cols":1,"rows":1,"x":0,"y":0}');
+      }
+      warn.mockRestore();
+    });
+
+    it('does not write to a read-only item', () => {
+      const item = Object.freeze({ x: 0, y: 0, cols: 1, rows: 1 });
+      const $item = { ...item };
+      const itemComponent = { item: () => item, $item: () => $item, itemChanged: vi.fn(), notPlaced: false, ...layoutStubs() };
+      fixture.componentRef.setInput('options', { minItemCols: 2, disableAutoPositionOnConflict: true, disableWarnings: true });
+      fixture.detectChanges();
+
+      expect(() => gridsterComponent.addItem(itemComponent)).not.toThrow();
+      expect(gridsterComponent.grid).toContain(itemComponent);
+    });
+  });
+});
+
+describe('size of the grid element', () => {
+  let observers: { callback: () => void; observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[];
+  let width: number;
+  let fixture: ComponentFixture<Gridster>;
+  let gridsterComponent;
+
+  beforeEach(async () => {
+    observers = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+        constructor(public callback: () => void) {
+          observers.push(this);
+        }
+      }
+    );
+    await TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection()],
+      imports: [Gridster, GridsterItem, GridsterPreview],
+      schemas: [NO_ERRORS_SCHEMA]
+    }).compileComponents();
+    fixture = TestBed.createComponent(Gridster);
+    gridsterComponent = fixture.componentInstance;
+    const el = gridsterComponent.el as HTMLElement;
+    width = 0;
+    for (const property of ['offsetWidth', 'clientWidth']) {
+      Object.defineProperty(el, property, { configurable: true, get: () => width });
+    }
+    for (const property of ['offsetHeight', 'clientHeight']) {
+      Object.defineProperty(el, property, { configurable: true, get: () => 400 });
+    }
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  const settle = () => new Promise(resolve => setTimeout(resolve, 150));
+
+  it('lays out again when a hidden grid becomes visible without a window resize', async () => {
+    // created in a hidden tab: no width, so nothing can be laid out
+    fixture.componentRef.setInput('options', { gridType: 'fit', minCols: 4, maxCols: 4, margin: 10, mobileBreakpoint: 0 });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(observers[0].observe).toHaveBeenCalledWith(gridsterComponent.el);
+    expect(gridsterComponent.curWidth).toBe(0);
+
+    width = 830;
+    observers[0].callback();
+    await settle();
+
+    expect(gridsterComponent.curWidth).toBe(830);
+    expect(gridsterComponent.curColWidth).toBe(205);
+  });
+
+  it('does not lay out again when the size it is told about is the one it already has', async () => {
+    width = 830;
+    fixture.componentRef.setInput('options', { gridType: 'fit', minCols: 4, maxCols: 4, margin: 10, mobileBreakpoint: 0 });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await settle();
+    const onResize = vi.spyOn(gridsterComponent, 'onResize');
+
+    // an observer reports the current size once when it starts observing
+    observers[0].callback();
+    await settle();
+
+    expect(onResize).not.toHaveBeenCalled();
+  });
+
+  it('does not watch the element with disableWindowResize, and stops when it is switched on', async () => {
+    fixture.componentRef.setInput('options', { disableWindowResize: true });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(observers).toHaveLength(0);
+
+    fixture.componentRef.setInput('options', { disableWindowResize: false });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(observers).toHaveLength(1);
+
+    fixture.componentRef.setInput('options', { disableWindowResize: true });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(observers[0].disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('waits for a drag or resize to end before it lays out for a new size', async () => {
+    width = 830;
+    fixture.componentRef.setInput('options', { gridType: 'fit', minCols: 4, maxCols: 4, margin: 10, mobileBreakpoint: 0 });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await settle();
+    const onResize = vi.spyOn(gridsterComponent, 'onResize');
+
+    gridsterComponent.dragInProgress = true;
+    const checks = vi.spyOn(gridsterComponent.resize$, 'next');
+    width = 600;
+    observers[0].callback();
+    await settle();
+    await settle();
+    expect(onResize).not.toHaveBeenCalled();
+    // it waits for the end of the drag instead of checking again every 100ms
+    expect(checks).toHaveBeenCalledOnce();
+
+    gridsterComponent.dragInProgress = false;
+    await settle();
+    expect(onResize).toHaveBeenCalledOnce();
+    expect(gridsterComponent.curWidth).toBe(600);
+  });
+
+  it('does not lay out a fit grid that collapsed to its outer margins', async () => {
+    width = 830;
+    let height = 400;
+    for (const property of ['offsetHeight', 'clientHeight']) {
+      Object.defineProperty(gridsterComponent.el, property, { configurable: true, get: () => height });
+    }
+    fixture.componentRef.setInput('options', { gridType: 'fit', minCols: 4, maxCols: 4, margin: 10, mobileBreakpoint: 0 });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await settle();
+    const onResize = vi.spyOn(gridsterComponent, 'onResize');
+
+    // a collapsed container leaves the grid only as high as its 10px outer margins
+    height = 20;
+    observers[0].callback();
+    await settle();
+    expect(onResize).not.toHaveBeenCalled();
+
+    height = 400;
+    width = 600;
+    observers[0].callback();
+    await settle();
+    expect(onResize).toHaveBeenCalledOnce();
+  });
+
+  it('still follows the width of a grid with no height whose rows do not depend on it', async () => {
+    width = 830;
+    for (const property of ['offsetHeight', 'clientHeight']) {
+      Object.defineProperty(gridsterComponent.el, property, { configurable: true, get: () => 0 });
+    }
+    fixture.componentRef.setInput('options', { gridType: 'scrollVertical', minCols: 4, maxCols: 4, margin: 10, mobileBreakpoint: 0 });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await settle();
+
+    width = 600;
+    observers[0].callback();
+    await settle();
+
+    expect(gridsterComponent.curWidth).toBe(600);
+  });
+
+  it('checks the size without computed styles, as on the server', async () => {
+    width = 830;
+    fixture.componentRef.setInput('options', { gridType: 'fit', minCols: 4, maxCols: 4, margin: 10, mobileBreakpoint: 0 });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await settle();
+    // server rendering has no getComputedStyle
+    vi.stubGlobal('getComputedStyle', undefined);
+
+    width = 600;
+    observers[0].callback();
+    await settle();
+
+    expect(gridsterComponent.curWidth).toBe(600);
+  });
+
+  it('stops watching when the grid is destroyed', async () => {
+    fixture.componentRef.setInput('options', {});
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    fixture.destroy();
+    expect(observers[0].disconnect).toHaveBeenCalledOnce();
   });
 });

@@ -71,7 +71,23 @@ export class Gridster implements OnInit, OnDestroy {
   gridColumns = [];
   gridRows = [];
   windowResize: (() => void) | null;
-  dragInProgress = false;
+  /** stops watching the size of the grid element */
+  private elementResize: (() => void) | null = null;
+  /** an item is being dragged or resized */
+  get dragInProgress(): boolean {
+    return this._dragInProgress;
+  }
+  set dragInProgress(value: boolean) {
+    this._dragInProgress = value;
+    if (!value && this.resizePending) {
+      // the size changed during the drag or resize: check it now that it has ended
+      this.resizePending = false;
+      this.resize$.next();
+    }
+  }
+  private _dragInProgress = false;
+  /** a size check arrived while an item was dragged or resized */
+  private resizePending = false;
   emptyCell: GridsterEmptyCell = new GridsterEmptyCell(this);
   compact: GridsterCompact = new GridsterCompact(this);
   gridRenderer: GridsterRenderer = new GridsterRenderer(this);
@@ -89,6 +105,12 @@ export class Gridster implements OnInit, OnDestroy {
       } else if ($options.disableWindowResize && this.windowResize) {
         this.windowResize();
         this.windowResize = null;
+      }
+      if (!$options.disableWindowResize && !this.elementResize) {
+        this.elementResize = this.observeElementResize();
+      } else if ($options.disableWindowResize && this.elementResize) {
+        this.elementResize();
+        this.elementResize = null;
       }
       this.emptyCell.updateOptions();
       this.columns = $options.minCols;
@@ -144,16 +166,63 @@ export class Gridster implements OnInit, OnDestroy {
         switchMap(() => timer(100)),
         takeUntil(this.destroy$)
       )
-      .subscribe(() => this.resize());
+      .subscribe(() => {
+        if (this.dragInProgress) {
+          // a new cell size in the middle of a drag or resize would move the item away from the pointer:
+          // the check runs again once it has ended
+          this.resizePending = true;
+          return;
+        }
+        this.zone.run(() => this.resize());
+      });
+  }
+
+  /**
+   * Watches the size of the grid element, which also changes without a window resize: a tab or dialog
+   * that becomes visible, a side panel that opens. A change goes through the same delayed size check
+   * as the one after every layout, so it is throttled and does not react to its own scrollbar.
+   */
+  private observeElementResize(): (() => void) | null {
+    if (typeof ResizeObserver !== 'function') {
+      return null;
+    }
+    // outside the zone: an animated container reports a new size on every frame
+    return this.zone.runOutsideAngular(() => {
+      const observer = new ResizeObserver(() => this.resize$.next());
+      observer.observe(this.el);
+      return () => observer.disconnect();
+    });
   }
 
   private resize(): void {
     // has to measure exactly like setGridSize(): comparing a client size with a stored offset size
     // reports a change on every pass when the element has a border or a scrollbar, and never settles
     const { width, height } = this.measureGridSize();
+    // a hidden grid, or one that collapsed while its rows are sized from its height, has nothing to lay
+    // out; it is laid out again when it gets its size back
+    if (!this.hasRoomForCells()) {
+      return;
+    }
     if ((width !== this.curWidth || height !== this.curHeight) && this.checkIfToResize()) {
       this.onResize();
     }
+  }
+
+  /**
+   * Whether there is space for cells inside the outer margins. A collapsed container still leaves the
+   * grid as high as its own padding, so the size of the element alone does not tell.
+   */
+  private hasRoomForCells(): boolean {
+    // server rendering has no computed styles: no padding to take off there
+    const view = this.el.ownerDocument?.defaultView;
+    const style = view && typeof view.getComputedStyle === 'function' ? view.getComputedStyle(this.el) : null;
+    const px = (value: string | undefined): number => parseFloat(value ?? '') || 0;
+    const width = this.el.clientWidth - px(style?.paddingLeft) - px(style?.paddingRight);
+    const height = this.el.clientHeight - px(style?.paddingTop) - px(style?.paddingBottom);
+    const type = this.$options().gridType;
+    // only these grid types calculate the row height from the height of the grid
+    const rowsFollowHeight = type === GridType.Fit || type === GridType.ScrollHorizontal || type === GridType.HorizontalFixed;
+    return width > 0 && (height > 0 || !rowsFollowHeight);
   }
 
   ngOnDestroy(): void {
@@ -161,6 +230,8 @@ export class Gridster implements OnInit, OnDestroy {
     if (this.windowResize) {
       this.windowResize();
     }
+    this.elementResize?.();
+    this.elementResize = null;
     const options = this.options();
     if (options && options.destroyCallback) {
       options.destroyCallback(this);
@@ -309,9 +380,12 @@ export class Gridster implements OnInit, OnDestroy {
     if ($options.setGridSize) {
       this.renderer.addClass(this.el, 'gridSize');
       if (!this.mobile) {
-        const outerMarginSize = $options.outerMargin ? $options.margin : -$options.margin;
-        this.renderer.setStyle(this.el, 'width', this.columns * this.curColWidth + outerMarginSize + 'px');
-        this.renderer.setStyle(this.el, 'height', this.rows * this.curRowHeight + outerMarginSize + 'px');
+        // the cells, less the margin after the last one, and the outer margins on both sides
+        const outer = (value: number | null): number => ($options.outerMargin ? (value ?? $options.margin) : 0);
+        const width = outer($options.outerMarginLeft) + this.columns * this.curColWidth - $options.margin + outer($options.outerMarginRight);
+        const height = outer($options.outerMarginTop) + this.rows * this.curRowHeight - $options.margin + outer($options.outerMarginBottom);
+        this.renderer.setStyle(this.el, 'width', width + 'px');
+        this.renderer.setStyle(this.el, 'height', height + 'px');
       }
     } else {
       this.renderer.removeClass(this.el, 'gridSize');
@@ -359,14 +433,15 @@ export class Gridster implements OnInit, OnDestroy {
       item.rows = $item.rows;
       itemComponent.itemChanged();
     }
+    this.clampItemSize(itemComponent);
     if ($item.x === -1 || $item.y === -1) {
       this.autoPositionItem(itemComponent);
     } else if (this.checkCollision($item)) {
       if (!$options.disableWarnings) {
         itemComponent.notPlaced = true;
         console.warn(
-          "Can't be placed in the bounds of the dashboard, trying to auto position!/n" +
-            JSON.stringify(itemComponent.item, ['cols', 'rows', 'x', 'y'])
+          "Can't be placed in the bounds of the dashboard, trying to auto position!\n" +
+            JSON.stringify(itemComponent.item(), ['cols', 'rows', 'x', 'y'])
         );
       }
       if (!$options.disableAutoPositionOnConflict) {
@@ -377,6 +452,45 @@ export class Gridster implements OnInit, OnDestroy {
     }
     this.grid.push(itemComponent);
     this.calculateLayout$.next();
+  }
+
+  /**
+   * Brings the size of a newly added item inside its min/max cols and rows. An item saved before the
+   * limits changed could otherwise never be placed, because every position fails the size check.
+   */
+  private clampItemSize(itemComponent: GridsterItem): void {
+    const $item = itemComponent.$item();
+    const item = itemComponent.item();
+    const $options = this.$options();
+    // the grid writes the new size back to the item, which a read-only item does not allow
+    if (Object.isFrozen(item)) {
+      return;
+    }
+    const clamp = (size: number, itemMin: number | undefined, itemMax: number | undefined, gridMin: number, gridMax: number): number => {
+      // the limits are read exactly like checkGridCollision() reads them, so only a size it rejects is changed
+      const min = itemMin === undefined ? gridMin : itemMin;
+      const max = itemMax === undefined ? gridMax : itemMax;
+      // -1 asks for the default size, which is filled in when the item is positioned; a limit that is not
+      // a number, or a minimum above the maximum, has no size that fits
+      if (!(size > 0) || typeof min !== 'number' || typeof max !== 'number' || min > max) {
+        return size;
+      }
+      return Math.min(Math.max(size, min), max);
+    };
+    const cols = clamp($item.cols, $item.minItemCols, $item.maxItemCols, $options.minItemCols, $options.maxItemCols);
+    const rows = clamp($item.rows, $item.minItemRows, $item.maxItemRows, $options.minItemRows, $options.maxItemRows);
+    if (cols === $item.cols && rows === $item.rows) {
+      return;
+    }
+    const minArea = $item.minItemArea === undefined ? $options.minItemArea : $item.minItemArea;
+    const maxArea = $item.maxItemArea === undefined ? $options.maxItemArea : $item.maxItemArea;
+    // leave the item alone when the new size would only trade one broken limit for another
+    if (cols * rows < minArea || cols * rows > maxArea) {
+      return;
+    }
+    $item.cols = item.cols = cols;
+    $item.rows = item.rows = rows;
+    itemComponent.itemChanged();
   }
 
   removeItem(itemComponent: GridsterItem): void {
@@ -469,7 +583,7 @@ export class Gridster implements OnInit, OnDestroy {
     } else {
       itemComponent.notPlaced = true;
       if (!this.$options().disableWarnings) {
-        console.warn("Can't be placed in the bounds of the dashboard!/n" + JSON.stringify(itemComponent.item, ['cols', 'rows', 'x', 'y']));
+        console.warn("Can't be placed in the bounds of the dashboard!\n" + JSON.stringify(itemComponent.item(), ['cols', 'rows', 'x', 'y']));
       }
     }
   }
