@@ -153,3 +153,54 @@ describe('check compare items', () => {
     expect(1).toBe(GridsterUtils.compareItems(firstItem, secondItem));
   });
 });
+
+describe('contentOffset', () => {
+  function offset(dirType: string, scrollLeft: number, scrollTop = 0, rect = { left: 30, right: 530, top: 50 }) {
+    const gridster = { $options: () => ({ dirType }), el: { scrollLeft, scrollTop, getBoundingClientRect: () => rect } };
+    return GridsterUtils.contentOffset(gridster as never);
+  }
+
+  it('adds the scrolled distance and takes off the position of the grid on screen', () => {
+    expect(offset('ltr', 200, 100)).toEqual({ left: 170, top: 50 });
+  });
+
+  it('mirrors the horizontal offset in RTL, where scrollLeft is negative toward the far end', () => {
+    // scrolled 200px toward the far end: positions from the right grow by 200
+    expect(offset('rtl', -200).left - offset('rtl', 0).left).toBe(200);
+  });
+
+  it('follows the grid when the page scrolls', () => {
+    // the page scrolled 80px down: the grid moved up on screen, the content under a pointer moved down
+    expect(offset('ltr', 0, 0, { left: 30, right: 530, top: -30 }).top - offset('ltr', 0, 0).top).toBe(80);
+  });
+
+  it('measures RTL from the right edge, which stays when the grid widens to the left', () => {
+    const before = offset('rtl', 0, 0, { left: 30, right: 530, top: 50 } as never);
+    const wider = offset('rtl', 0, 0, { left: -70, right: 530, top: 50 } as never);
+    expect(wider.left).toBe(before.left);
+  });
+});
+
+describe('listenToScroll', () => {
+  it('calls back for scrolls of the grid, its containers and the page, not of other elements', () => {
+    const container = document.createElement('div');
+    const el = document.createElement('div');
+    const other = document.createElement('div');
+    container.appendChild(el);
+    document.body.append(container, other);
+    const callback = vi.fn();
+    const remove = GridsterUtils.listenToScroll(el, callback);
+    try {
+      other.dispatchEvent(new Event('scroll'));
+      expect(callback).not.toHaveBeenCalled();
+      for (const target of [el, container, document]) {
+        target.dispatchEvent(new Event('scroll'));
+      }
+      expect(callback).toHaveBeenCalledTimes(3);
+    } finally {
+      remove();
+      container.remove();
+      other.remove();
+    }
+  });
+});

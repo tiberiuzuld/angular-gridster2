@@ -1,4 +1,5 @@
 import { Gridster } from './gridster';
+import { DirTypes, GridsterConfigStrict, GridType } from './gridsterConfig';
 
 export class GridsterUtils {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -99,5 +100,46 @@ export class GridsterUtils {
     } else {
       return 1;
     }
+  }
+
+  /**
+   * Scroll offset of the grid's content, relative to the viewport, so a pointer position plus it is a
+   * position in the content. Measured from the grid's position on screen, which also moves when the
+   * page or another ancestor scrolls. Mirrored in RTL, where positions are measured from the right.
+   */
+  static contentOffset(gridster: Gridster): { left: number; top: number } {
+    const el = gridster.el;
+    const rect = el.getBoundingClientRect();
+    const $options = gridster.$options();
+    const isRTL = $options.dirType === DirTypes.RTL;
+    // the grid's position on screen is in screen pixels, the scroll offsets in the grid's own pixels
+    const scale = $options.scale || 1;
+    return {
+      // positions are measured from the right edge in RTL: a grid that widens moves its left edge
+      left: isRTL ? -el.scrollLeft + rect.right / scale : el.scrollLeft - rect.left / scale,
+      top: el.scrollTop - rect.top / scale
+    };
+  }
+
+  /** listens to every scroll in the document, of any element: scroll events do not bubble */
+  /** calls back when the grid element, a container of it or the page scrolls: not other elements */
+  static listenToScroll(el: Element, callback: () => void): () => void {
+    const listener = (e: Event): void => {
+      const target = e.target;
+      if (target === document || target === window || (target instanceof Node && target.contains(el))) {
+        callback();
+      }
+    };
+    document.addEventListener('scroll', listener, { capture: true, passive: true });
+    return () => document.removeEventListener('scroll', listener, { capture: true });
+  }
+
+  /** the axes along which the grid scrolls, and so can grow under a moving item */
+  static scrollAxes($options: GridsterConfigStrict): { x: boolean; y: boolean } {
+    const type = $options.gridType;
+    return {
+      x: !$options.setGridSize && (type === GridType.Fixed || type === GridType.ScrollHorizontal || type === GridType.HorizontalFixed),
+      y: !$options.setGridSize && (type === GridType.Fixed || type === GridType.ScrollVertical || type === GridType.VerticalFixed)
+    };
   }
 }

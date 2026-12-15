@@ -78,6 +78,11 @@ export class Gridster implements OnInit, OnDestroy {
     return this._dragInProgress;
   }
   set dragInProgress(value: boolean) {
+    if (value && !this._dragInProgress) {
+      // the largest size of the grid since the drag or resize started: it does not shrink below it until the end
+      this.dragStartRows = this.rows;
+      this.dragStartColumns = this.columns;
+    }
     this._dragInProgress = value;
     if (!value && this.resizePending) {
       // the size changed during the drag or resize: check it now that it has ended
@@ -86,6 +91,8 @@ export class Gridster implements OnInit, OnDestroy {
     }
   }
   private _dragInProgress = false;
+  private dragStartRows = 0;
+  private dragStartColumns = 0;
   /** a size check arrived while an item was dragged or resized */
   private resizePending = false;
   emptyCell: GridsterEmptyCell = new GridsterEmptyCell(this);
@@ -317,6 +324,18 @@ export class Gridster implements OnInit, OnDestroy {
       }
     }
     rows += $options.addEmptyRowsCount;
+    if (this.dragInProgress) {
+      // a grid that shrinks under a moving item loses scroll height: the browser scrolls it back, the
+      // content jumps under the pointer and the item moves further, so the grid only grows until the end
+      // only along the axes the grid scrolls: elsewhere it fits its size to the items
+      const axes = GridsterUtils.scrollAxes($options);
+      if (axes.y) {
+        rows = this.dragStartRows = Math.max(rows, this.dragStartRows);
+      }
+      if (axes.x) {
+        columns = this.dragStartColumns = Math.max(columns, this.dragStartColumns);
+      }
+    }
     if (this.columns !== columns || this.rows !== rows) {
       this.columns = columns;
       this.rows = rows;

@@ -4,7 +4,7 @@ import { Gridster } from './gridster';
 import { DirTypes, GridType } from './gridsterConfig';
 import { GridsterItem } from './gridsterItem';
 import { GridsterPush } from './gridsterPush';
-import { cancelScroll, scroll } from './gridsterScroll';
+import { cancelScroll, pushedPointer, scroll, updateScrollPush } from './gridsterScroll';
 import { GridsterSwap } from './gridsterSwap';
 import { GridsterUtils } from './gridsterUtils';
 
@@ -24,6 +24,9 @@ export class GridsterDraggable {
   };
   offsetLeft: number;
   offsetTop: number;
+  /** the last real pointer position of the drag */
+  private pointer: Pick<MouseEvent, 'clientX' | 'clientY'> | null = null;
+  private scrollListener: (() => void) | null = null;
   margin: number;
   outerMarginTop: number | null;
   outerMarginRight: number | null;
@@ -103,7 +106,10 @@ export class GridsterDraggable {
     this.zone.runOutsideAngular(() => {
       this.mousemove = this.gridsterItem.renderer.listen('document', 'mousemove', this.dragMove);
       this.touchmove = this.gridster.renderer.listen(this.gridster.el, 'touchmove', this.dragMove);
+      // scroll events do not bubble: capture them to also see the page and ancestors scroll
+      this.scrollListener = GridsterUtils.listenToScroll(this.gridster.el, this.onScroll);
     });
+    this.pointer = { clientX: e.clientX, clientY: e.clientY };
     this.mouseup = this.gridsterItem.renderer.listen('document', 'mouseup', this.dragStop);
     this.mouseleave = this.gridsterItem.renderer.listen('document', 'mouseleave', this.dragStop);
     this.contextmenu = this.gridsterItem.renderer.listen('document', 'contextmenu', this.dragStopOnContextMenu);
@@ -119,8 +125,7 @@ export class GridsterDraggable {
     this.outerMarginRight = $options.outerMarginRight;
     this.outerMarginBottom = $options.outerMarginBottom;
     this.outerMarginLeft = $options.outerMarginLeft;
-    this.offsetLeft = this.gridster.el.scrollLeft - this.gridster.el.offsetLeft;
-    this.offsetTop = this.gridster.el.scrollTop - this.gridster.el.offsetTop;
+    this.setOffsets();
     this.left = this.gridsterItem.left - this.margin;
     this.top = this.gridsterItem.top - this.margin;
     this.originalClientX = e.clientX;
@@ -128,16 +133,16 @@ export class GridsterDraggable {
     this.width = this.gridsterItem.width;
     this.height = this.gridsterItem.height;
     if ($options.dirType === DirTypes.RTL) {
-      // left is measured from the right edge in RTL, so it grows as the pointer moves left; the same
-      // formula as LTR with the pointer mirrored, which does not depend on the width of the content
-      this.diffLeft = -(e.clientX + this.offsetLeft) - this.margin - this.left;
+      // left is measured from the right edge in RTL, so it grows as the pointer moves left: the pointer is
+      // mirrored, and so is the offset (see GridsterUtils.contentOffset)
+      this.diffLeft = -e.clientX + this.offsetLeft - this.margin - this.left;
     } else {
       this.diffLeft = e.clientX + this.offsetLeft - this.margin - this.left;
     }
     this.diffTop = e.clientY + this.offsetTop - this.margin - this.top;
     this.gridster.movingItem = this.gridsterItem.$item();
     this.gridster.previewStyle(true);
-    this.push = new GridsterPush(this.gridsterItem);
+    this.push = new GridsterPush(this.gridsterItem, true);
     this.swap = new GridsterSwap(this.gridsterItem);
     this.gridster.dragInProgress = true;
     this.gridster.updateGrid();
@@ -154,21 +159,52 @@ export class GridsterDraggable {
       e.preventDefault();
     }
     GridsterUtils.checkTouchEvent(e);
+    this.pointer = { clientX: e.clientX, clientY: e.clientY };
 
     // get the directions of the mouse event
     const directions = this.getDirections(e);
 
     // do not change item location when there is no direction to go
     if (directions.length) {
-      this.offsetLeft = this.gridster.el.scrollLeft - this.gridster.el.offsetLeft;
-      this.offsetTop = this.gridster.el.scrollTop - this.gridster.el.offsetTop;
+      this.setOffsets();
       const previousMouse = { clientX: this.lastMouse.clientX, clientY: this.lastMouse.clientY };
       // move the item first: whether to scroll depends on where this move puts it, and judging by the
       // previous position missed the move that reached the edge, so the grid only scrolled after another one
-      this.calculateItemPositionFromMousePosition(e);
-      scroll(this.gridster, this.left, this.top, this.width, this.height, e, previousMouse, this.calculateItemPositionFromMousePosition);
+      // past the pointer while it stays at the end of the content, see pushedPointer()
+      updateScrollPush(this.gridster, e);
+      this.placeAfterScroll(pushedPointer(e));
+      scroll(this.gridster, this.left, this.top, this.width, this.height, e, previousMouse, this.placeAfterScroll);
     }
   };
+
+  /**
+   * The grid, the page or another ancestor scrolled during the drag (the mouse wheel, a touch scroll or
+   * the auto-scroll): place the item under the real pointer again, from the current scroll offsets.
+   */
+  onScroll = (): void => {
+    if (!this.gridster?.dragInProgress || !this.pointer) {
+      return;
+    }
+    this.placeAfterScroll(pushedPointer(this.pointer));
+  };
+
+  /** places the item from a pointer position and the current scroll offsets, see onScroll() */
+  private placeAfterScroll = (position: Pick<MouseEvent, 'clientX' | 'clientY'>): void => {
+    this.setOffsets();
+    this.calculateItemPositionFromMousePosition(position as MouseEvent);
+    // the position can be past the pointer (see pushedPointer): the directions of the next move compare
+    // with where the pointer really is
+    if (this.pointer) {
+      this.lastMouse.clientX = this.pointer.clientX;
+      this.lastMouse.clientY = this.pointer.clientY;
+    }
+  };
+
+  private setOffsets(): void {
+    const offset = GridsterUtils.contentOffset(this.gridster);
+    this.offsetLeft = offset.left;
+    this.offsetTop = offset.top;
+  }
 
   calculateItemPositionFromMousePosition = (e: MouseEvent): void => {
     const options = this.gridster.options();
@@ -188,7 +224,7 @@ export class GridsterDraggable {
 
   calculateItemPositionWithScale(e: MouseEvent, scale: number): void {
     if (this.gridster.$options().dirType === DirTypes.RTL) {
-      this.left = -(this.originalClientX + (e.clientX - this.originalClientX) / scale + this.offsetLeft) - this.diffLeft;
+      this.left = -(this.originalClientX + (e.clientX - this.originalClientX) / scale) + this.offsetLeft - this.diffLeft;
     } else {
       this.left = this.originalClientX + (e.clientX - this.originalClientX) / scale + this.offsetLeft - this.diffLeft;
     }
@@ -198,7 +234,7 @@ export class GridsterDraggable {
   calculateItemPositionWithoutScale(e: MouseEvent): void {
     const isRTL = this.gridster.$options().dirType === DirTypes.RTL;
     if (isRTL) {
-      this.left = -(e.clientX + this.offsetLeft) - this.diffLeft;
+      this.left = -e.clientX + this.offsetLeft - this.diffLeft;
     } else {
       this.left = e.clientX + this.offsetLeft - this.diffLeft;
     }
@@ -249,6 +285,9 @@ export class GridsterDraggable {
   }
 
   private removeDragListeners(): void {
+    this.scrollListener?.();
+    this.scrollListener = null;
+    this.pointer = null;
     this.cancelOnBlur?.();
     this.mousemove?.();
     this.mouseup?.();
@@ -352,7 +391,7 @@ export class GridsterDraggable {
         direction = this.push.fromSouth;
       }
       const $options = this.gridster.$options();
-      this.push.pushItems(direction, $options.disablePushOnDrag);
+      this.push.pushItems(direction, $options.disablePushOnDrag, lastPosition);
       this.swap.swapItems();
       this.collision = this.gridster.checkCollision($item);
       if (this.collision) {

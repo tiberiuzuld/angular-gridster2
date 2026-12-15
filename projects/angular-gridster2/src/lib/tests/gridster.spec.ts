@@ -475,3 +475,59 @@ describe('gridster initCallback', () => {
     expect(fixture.componentInstance.columns).toBe(7);
   });
 });
+
+describe('gridster size during a drag', () => {
+  it('does not shrink while an item is dragged or resized, and shrinks when it ends (#794)', async () => {
+    await TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection()],
+      imports: [Gridster, GridsterPreview],
+      schemas: [NO_ERRORS_SCHEMA]
+    }).compileComponents();
+    const fixture = TestBed.createComponent(Gridster);
+    fixture.componentRef.setInput('options', { gridType: 'scrollVertical', minRows: 2, minCols: 2 });
+    await fixture.whenStable();
+    const gridster = fixture.componentInstance;
+    const position = { x: 0, y: 8, cols: 1, rows: 2 };
+    gridster.grid.push({ notPlaced: false, $item: () => position } as never);
+    gridster.setGridDimensions();
+    expect(gridster.rows).toBe(10);
+
+    gridster.dragInProgress = true;
+    position.y = 3;
+    gridster.setGridDimensions();
+    expect(gridster.rows).toBe(10);
+    position.y = 12;
+    gridster.setGridDimensions();
+    expect(gridster.rows).toBe(14);
+    // rows added during the drag stay until it ends
+    position.y = 5;
+    gridster.setGridDimensions();
+    expect(gridster.rows).toBe(14);
+
+    gridster.dragInProgress = false;
+    position.y = 3;
+    gridster.setGridDimensions();
+    expect(gridster.rows).toBe(5);
+  });
+
+  it('shrinks during a drag along the axes the grid does not scroll', async () => {
+    await TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection()],
+      imports: [Gridster, GridsterPreview],
+      schemas: [NO_ERRORS_SCHEMA]
+    }).compileComponents();
+    const fixture = TestBed.createComponent(Gridster);
+    fixture.componentRef.setInput('options', { gridType: 'fit', minRows: 2, minCols: 2 });
+    await fixture.whenStable();
+    const gridster = fixture.componentInstance;
+    const position = { x: 0, y: 8, cols: 1, rows: 2 };
+    gridster.grid.push({ notPlaced: false, $item: () => position } as never);
+    gridster.setGridDimensions();
+
+    gridster.dragInProgress = true;
+    position.y = 3;
+    gridster.setGridDimensions();
+    expect(gridster.rows).toBe(5);
+    gridster.dragInProgress = false;
+  });
+});

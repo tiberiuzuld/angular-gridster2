@@ -6,6 +6,7 @@ import { Gridster } from '../gridster';
 import { GridsterConfig, GridType } from '../gridsterConfig';
 import { GridsterItem } from '../gridsterItem';
 import { GridsterItemConfig } from '../gridsterItemConfig';
+import { GridsterPush } from '../gridsterPush';
 
 @Component({
   imports: [Gridster, GridsterItem],
@@ -138,5 +139,78 @@ describe('GridsterPush', () => {
     drag(items, 4, [[2, 0]]);
     expect(items[1]).toEqual(tile(2, 1));
     expect(items[4]).toEqual(tile(2, 0));
+  });
+
+  describe('pushing only north and south (#941)', () => {
+    const vertical: GridsterConfig = {
+      minCols: 3,
+      maxCols: 3,
+      minRows: 6,
+      maxRows: 6,
+      swap: false,
+      pushDirections: { north: true, south: true, east: false, west: false }
+    };
+
+    // the rows of the 5 items after the 4th is dragged up to row 2, 1 or 0
+    const expected: Record<number, number[]> = { 2: [0, 1, 3, 2, 4], 1: [0, 2, 3, 1, 4], 0: [1, 2, 3, 0, 4] };
+    for (const target of [2, 1, 0]) {
+      it('moves the 4th of 5 stacked items up to row ' + target + ', shifting only the items it passes', () => {
+        const items = [tile(0, 0), tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4)];
+        const path: [number, number][] = [];
+        for (let y = 2; y >= target; y--) {
+          path.push([0, y]);
+        }
+        drag(items, 3, path, vertical);
+        expect(items.map(i => i.y)).toEqual(expected[target]);
+      });
+    }
+
+    it('moves an item down a stack that fills the grid the same way', () => {
+      const items = [tile(0, 0), tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4)];
+      drag(
+        items,
+        1,
+        [
+          [0, 2],
+          [0, 3]
+        ],
+        { ...vertical, minRows: 5, maxRows: 5 }
+      );
+      expect(items.map(i => i.y)).toEqual([0, 3, 1, 2, 4]);
+    });
+
+    it('does not push an item back past an item that is resized onto it', () => {
+      const fixture = TestBed.createComponent(PushGrid);
+      fixture.componentInstance.items = [tile(0, 0), tile(0, 1), tile(0, 2)];
+      Object.assign(fixture.componentInstance.options, vertical, { minRows: 3, maxRows: 3 });
+      fixture.detectChanges();
+      const grid: Gridster = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
+      const [, middle, last] = grid.grid;
+      // the middle item grows onto the last one, which cannot go further south
+      middle.$item().rows = 2;
+
+      expect(new GridsterPush(middle).pushItems('fromNorth')).toBe(false);
+      expect(last.$item().y).toBe(2);
+    });
+
+    it('moves the item it lands on only into the cells the dragged item left', () => {
+      // a fast move from row 0 onto the 3-row item at rows 2-4: above it is rows 1-3, which the drag never left
+      const items = [tile(0, 0), tile(0, 2, 1, 3)];
+      drag(items, 0, [[0, 4]], { ...vertical, minRows: 5, maxRows: 5 });
+      expect(items.map(i => i.y)).toEqual([0, 2]);
+    });
+
+    it('does not push a third item to make room for the item it lands on', () => {
+      // C, a 2-row B, the dragged A and D: B fits neither above nor in the 1 row A leaves
+      const items = [tile(0, 0), tile(0, 1, 1, 2), tile(0, 3), tile(0, 4)];
+      drag(items, 2, [[0, 2]], vertical);
+      expect(items.map(i => i.y)).toEqual([0, 1, 3, 4]);
+    });
+
+    it('does not reorder a deeper stack it does not pass', () => {
+      const items = [tile(0, 0), tile(0, 1), tile(0, 2), tile(0, 3), tile(0, 4), tile(0, 5)];
+      drag(items, 4, [[0, 3]], { ...vertical, minRows: 7, maxRows: 7 });
+      expect(items.map(i => i.y)).toEqual([0, 1, 2, 4, 3, 5]);
+    });
   });
 });

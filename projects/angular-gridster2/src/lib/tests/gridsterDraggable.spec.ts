@@ -58,8 +58,18 @@ function createDraggable(options: Record<string, unknown> = {}): GridsterDraggab
     markForCheck: vi.fn()
   };
 
-  return new GridsterDraggable(gridsterItem as never, gridster as never, zone as never, cdRef as never);
+  const draggable = new GridsterDraggable(gridsterItem as never, gridster as never, zone as never, cdRef as never);
+  created.push(draggable);
+  return draggable;
 }
+
+// drags the tests leave running would keep listening to scroll events of the next tests
+const created: GridsterDraggable[] = [];
+afterEach(() => {
+  for (const draggable of created.splice(0)) {
+    draggable.destroy();
+  }
+});
 
 describe('GridsterDraggable', () => {
   it('stops an active drag on contextmenu without suppressing the menu event', () => {
@@ -88,7 +98,8 @@ describe('GridsterDraggable', () => {
         offsetTop: 0,
         scrollLeft: 0,
         scrollTop: 0,
-        scrollWidth: 500
+        scrollWidth: 500,
+        getBoundingClientRect: () => ({ left: 0, top: 0 })
       },
       options: vi.fn(() => ({
         draggable: {
@@ -254,6 +265,70 @@ describe('GridsterDraggable', () => {
       draggable.dragMove(new MouseEvent('mousemove', { clientX: 150, clientY: 650 }));
 
       expect(frames).toHaveBeenCalled();
+    });
+  });
+
+  describe('scrolling during a drag (#735)', () => {
+    afterEach(() => {
+      cancelScroll();
+      vi.unstubAllGlobals();
+    });
+
+    function start(options: Record<string, unknown> = {}): GridsterDraggable {
+      const draggable = createDraggable(options);
+      // the grid cells are not part of this
+      (draggable as unknown as { calculateItemPosition(): void }).calculateItemPosition = vi.fn();
+      draggable.dragStart(new MouseEvent('mousedown', { button: 0, clientX: 150, clientY: 150 }));
+      return draggable;
+    }
+
+    it('places the item under the pointer again when the grid scrolls', () => {
+      const draggable = start();
+      const el = (draggable as unknown as DraggableWithPrivate).gridster.el;
+      // the listener is on the document, which only sees elements inside it
+      document.body.appendChild(el);
+      draggable.dragMove(new MouseEvent('mousemove', { clientX: 152, clientY: 153 }));
+      const top = draggable.top;
+
+      el.scrollTop = 200;
+      el.dispatchEvent(new Event('scroll'));
+
+      expect(draggable.top).toBe(top + 200);
+      draggable.destroy();
+      el.remove();
+    });
+
+    it('stops listening when the drag ends', () => {
+      const draggable = start();
+      const remove = vi.spyOn(document, 'removeEventListener');
+
+      draggable.destroy();
+
+      expect(remove).toHaveBeenCalledWith('scroll', expect.any(Function), { capture: true });
+      remove.mockRestore();
+    });
+
+    it('places the item from the real pointer while the auto-scroll runs', () => {
+      vi.stubGlobal(
+        'requestAnimationFrame',
+        vi.fn(() => 1)
+      );
+      vi.stubGlobal('cancelAnimationFrame', vi.fn());
+      const draggable = start({ scrollSensitivity: 10, scrollSpeed: 20, maxRows: 100, disableScrollHorizontal: true });
+      const internals = draggable as unknown as DraggableWithPrivate;
+      internals.gridster.curRowHeight = 110;
+      Object.defineProperty(internals.gridster.el, 'offsetHeight', { get: () => 600 });
+      const el = internals.gridster.el;
+      document.body.appendChild(el);
+      draggable.dragMove(new MouseEvent('mousemove', { clientX: 150, clientY: 700 }));
+      const recalculate = vi.spyOn(draggable, 'calculateItemPositionFromMousePosition');
+
+      internals.gridster.el.dispatchEvent(new Event('scroll'));
+
+      // from the real pointer, not from where the auto-scroll had moved it
+      expect(recalculate).toHaveBeenCalledWith({ clientX: 150, clientY: 700 });
+      draggable.destroy();
+      el.remove();
     });
   });
 

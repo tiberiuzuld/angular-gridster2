@@ -7,7 +7,7 @@ import { ResizableHandles } from './gridsterItemConfig';
 import { GridsterPush } from './gridsterPush';
 import { GridsterPushResize } from './gridsterPushResize';
 import { GridsterResizeEventType } from './gridsterResizeEventType';
-import { cancelScroll, scroll } from './gridsterScroll';
+import { cancelScroll, pushedPointer, scroll, updateScrollPush } from './gridsterScroll';
 import { GridsterUtils } from './gridsterUtils';
 
 export class GridsterResizable {
@@ -55,6 +55,7 @@ export class GridsterResizable {
   minWidth: number;
   offsetTop: number;
   offsetLeft: number;
+  private scrollListener: (() => void) | null = null;
   diffTop: number;
   diffLeft: number;
   diffRight: number;
@@ -111,6 +112,7 @@ export class GridsterResizable {
 
     this.zone.runOutsideAngular(() => {
       this.mousemove = this.gridsterItem.renderer.listen('document', 'mousemove', this.dragMove);
+      this.scrollListener = GridsterUtils.listenToScroll(this.gridster.el, this.onScroll);
       this.touchmove = this.gridster.renderer.listen(this.gridster.el, 'touchmove', this.dragMove);
     });
     this.mouseup = this.gridsterItem.renderer.listen('document', 'mouseup', this.dragStop);
@@ -138,8 +140,7 @@ export class GridsterResizable {
     this.outerMarginRight = $options.outerMarginRight;
     this.outerMarginBottom = $options.outerMarginBottom;
     this.outerMarginLeft = $options.outerMarginLeft;
-    this.offsetLeft = this.getOffsetLeft();
-    this.offsetTop = this.gridster.el.scrollTop - this.gridster.el.offsetTop;
+    this.setOffsets();
     this.diffLeft = e.clientX + this.offsetLeft - this.left;
     this.diffRight = e.clientX + this.offsetLeft - this.right;
     this.diffTop = e.clientY + this.offsetTop - this.top;
@@ -237,16 +238,13 @@ export class GridsterResizable {
       e.preventDefault();
     }
     GridsterUtils.checkTouchEvent(e);
-    this.offsetTop = this.gridster.el.scrollTop - this.gridster.el.offsetTop;
-    this.offsetLeft = this.getOffsetLeft();
+    this.setOffsets();
 
     // resize first: whether to scroll depends on the size this move gives the item, not the previous one
-    const scale = this.gridster.$options().scale;
-    this.directionFunction({
-      clientX: this.originalClientX + (e.clientX - this.originalClientX) / scale,
-      clientY: this.originalClientY + (e.clientY - this.originalClientY) / scale
-    });
-    scroll(this.gridster, this.left, this.top, this.width, this.height, e, this.lastMouse, this.directionFunction, true, this.resizeEventScrollType);
+    // past the pointer while it stays at the end of the content, see pushedPointer()
+    updateScrollPush(this.gridster, e);
+    this.directionFunction(this.scaled(pushedPointer(e)));
+    scroll(this.gridster, this.left, this.top, this.width, this.height, e, this.lastMouse, this.resizeAfterScroll, true, this.resizeEventScrollType);
 
     this.lastMouse.clientX = e.clientX;
     this.lastMouse.clientY = e.clientY;
@@ -288,16 +286,47 @@ export class GridsterResizable {
     });
   };
 
+  /** scroll offset of the grid's content, mirrored in RTL like the pointer: see GridsterUtils.contentOffset */
+  private setOffsets(): void {
+    const offset = GridsterUtils.contentOffset(this.gridster);
+    this.offsetLeft = offset.left;
+    this.offsetTop = offset.top;
+  }
+
   /**
-   * Horizontal scroll offset of the grid, in the direction of the grid. The pointer is mirrored in RTL,
-   * where the scrolled distance grows as scrollLeft goes negative, so the scroll offset is mirrored too.
+   * The grid, the page or another ancestor scrolled during the resize (the mouse wheel, a touch scroll or
+   * the auto-scroll): size the item to the real pointer again, from the current scroll offsets.
    */
-  private getOffsetLeft(): number {
-    const scrollLeft = this.gridster.el.scrollLeft;
-    return (this.gridster.$options().dirType === DirTypes.RTL ? -scrollLeft : scrollLeft) - this.gridster.el.offsetLeft;
+  onScroll = (): void => {
+    if (!this.gridster?.dragInProgress || !this.directionFunction || !this.push) {
+      return;
+    }
+    this.resizeAfterScroll(pushedPointer(this.lastMouse));
+  };
+
+  /** sizes the item to a pointer position and the current scroll offsets, see onScroll() */
+  private resizeAfterScroll = (position: Pick<MouseEvent, 'clientX' | 'clientY'>): void => {
+    if (!this.directionFunction) {
+      return;
+    }
+    this.setOffsets();
+    this.directionFunction(this.scaled(position));
+    // the grid grows with the item: the auto-scroll at the end of the content goes on from its new size
+    this.zone.run(() => this.gridster.updateGrid());
+  };
+
+  /** a pointer position as a distance from where the resize started, in the grid's own pixels */
+  private scaled(position: Pick<MouseEvent, 'clientX' | 'clientY'>): Pick<MouseEvent, 'clientX' | 'clientY'> {
+    const scale = this.gridster.$options().scale;
+    return {
+      clientX: this.originalClientX + (position.clientX - this.originalClientX) / scale,
+      clientY: this.originalClientY + (position.clientY - this.originalClientY) / scale
+    };
   }
 
   private removeDragListeners(): void {
+    this.scrollListener?.();
+    this.scrollListener = null;
     this.mousemove?.();
     this.mouseup?.();
     this.mouseleave?.();
