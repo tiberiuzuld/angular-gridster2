@@ -1,10 +1,12 @@
 import { GridsterDraggable } from '../gridsterDraggable';
 import { DirTypes } from '../gridsterConfig';
+import { cancelScroll } from '../gridsterScroll';
 
 interface DraggableWithPrivate {
   getDirections(e: MouseEvent): string[];
   keepInsideGrid(): void;
   gridster: { el: HTMLElement; curColWidth: number; curRowHeight: number };
+  gridsterItem: { renderer: { listen: ReturnType<typeof vi.fn> } };
 }
 
 function createDraggable(options: Record<string, unknown> = {}): GridsterDraggable {
@@ -212,6 +214,94 @@ describe('GridsterDraggable', () => {
     expect(draggable.positionXBackup).toBe(1);
     expect(draggable.positionYBackup).toBe(2);
     expect(gridsterItem.setSize).toHaveBeenCalled();
+  });
+
+  it('keeps the browser from dragging selected text while an item is dragged', () => {
+    const draggable = createDraggable();
+    draggable.dragStart(new MouseEvent('mousedown', { button: 0, clientX: 150, clientY: 150 }));
+    const listen = (draggable as unknown as DraggableWithPrivate).gridsterItem.renderer.listen;
+    const handlers = listen.mock.calls.filter(call => call[0] === 'document' && call[1] === 'dragstart');
+    expect(handlers).toHaveLength(1);
+
+    const nativeDrag = new Event('dragstart', { cancelable: true });
+    handlers[0][2](nativeDrag);
+    expect(nativeDrag.defaultPrevented).toBe(true);
+  });
+
+  describe('auto-scroll', () => {
+    afterEach(() => {
+      cancelScroll();
+      vi.unstubAllGlobals();
+    });
+
+    it('starts scrolling on the move that brings the item to the edge of the grid', () => {
+      const frames = vi.fn(() => 1);
+      vi.stubGlobal('requestAnimationFrame', frames);
+      vi.stubGlobal('cancelAnimationFrame', vi.fn());
+      const draggable = createDraggable({ scrollSensitivity: 10, scrollSpeed: 20, maxRows: 100, disableScrollHorizontal: true });
+      const internals = draggable as unknown as DraggableWithPrivate & { gridster: { curRowHeight: number } };
+      internals.gridster.curRowHeight = 110;
+      Object.defineProperty(internals.gridster.el, 'offsetHeight', { get: () => 600 });
+      draggable.dragStart(new MouseEvent('mousedown', { button: 0, clientX: 150, clientY: 150 }));
+      // the item follows the pointer; it is 100px high and the grid shows 600px
+      draggable.calculateItemPositionFromMousePosition = (e: MouseEvent) => {
+        draggable.top = e.clientY - 140;
+        draggable.lastMouse.clientX = e.clientX;
+        draggable.lastMouse.clientY = e.clientY;
+      };
+
+      // one move puts the bottom of the item 10px past the visible grid
+      draggable.dragMove(new MouseEvent('mousemove', { clientX: 150, clientY: 650 }));
+
+      expect(frames).toHaveBeenCalled();
+    });
+  });
+
+  it('only cancels move events that can be cancelled', () => {
+    const draggable = createDraggable();
+    draggable.dragStart(new MouseEvent('mousedown', { button: 0, clientX: 150, clientY: 150 }));
+    // same position as the start, so the move itself does nothing
+    const move = (cancelable: boolean) => ({ clientX: 150, clientY: 150, cancelable, stopPropagation: vi.fn(), preventDefault: vi.fn() });
+
+    // a touchmove of a scroll that is already running: cancelling it only logs a browser warning
+    const scrolling = move(false);
+    draggable.dragMove(scrolling as unknown as MouseEvent);
+    expect(scrolling.preventDefault).not.toHaveBeenCalled();
+
+    const normal = move(true);
+    draggable.dragMove(normal as unknown as MouseEvent);
+    expect(normal.preventDefault).toHaveBeenCalledOnce();
+  });
+
+  describe('delayed start', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    /** presses on an item and returns the listeners that wait for the delay to end */
+    function press() {
+      const draggable = createDraggable({ draggable: { delayStart: 200 } });
+      const dragStart = vi.spyOn(draggable, 'dragStart').mockImplementation(() => undefined);
+      const el = document.createElement('div');
+      const listen = (draggable as unknown as DraggableWithPrivate).gridsterItem.renderer.listen;
+      draggable.dragStartDelay({ target: el, currentTarget: el, clientX: 150, clientY: 150 } as unknown as MouseEvent);
+      const fire = (name: string): void => listen.mock.calls.filter(call => call[1] === name).forEach(call => call[2](new Event(name)));
+      return { dragStart, fire };
+    }
+
+    it('starts the drag when the delay has passed', () => {
+      const { dragStart } = press();
+
+      vi.advanceTimersByTime(200);
+      expect(dragStart).toHaveBeenCalledOnce();
+    });
+
+    it('does not start the drag when the browser starts dragging the selected text', () => {
+      const { dragStart, fire } = press();
+
+      fire('dragstart');
+      vi.advanceTimersByTime(200);
+      expect(dragStart).not.toHaveBeenCalled();
+    });
   });
 
   describe('boundary control', () => {

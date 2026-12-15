@@ -48,6 +48,7 @@ export class GridsterResizable {
   touchmove: () => void;
   touchend: () => void;
   touchcancel: () => void;
+  nativeDrag: () => void;
   push: GridsterPush;
   pushResize: GridsterPushResize;
   minHeight: number;
@@ -117,6 +118,8 @@ export class GridsterResizable {
     this.cancelOnBlur = this.gridsterItem.renderer.listen('window', 'blur', this.dragStop);
     this.touchend = this.gridsterItem.renderer.listen('document', 'touchend', this.dragStop);
     this.touchcancel = this.gridsterItem.renderer.listen('document', 'touchcancel', this.dragStop);
+    // the browser would start dragging selected text or an image and stop sending mouse events
+    this.nativeDrag = this.gridsterItem.renderer.listen('document', 'dragstart', (event: Event) => event.preventDefault());
 
     this.gridsterItem.renderer.addClass(this.gridsterItem.el, 'gridster-item-resizing');
     this.gridsterItem.isResizing.set(true);
@@ -229,17 +232,21 @@ export class GridsterResizable {
     }
 
     e.stopPropagation();
-    e.preventDefault();
+    // a touchmove that belongs to a scroll already in progress cannot be cancelled; trying only logs a browser warning
+    if (e.cancelable) {
+      e.preventDefault();
+    }
     GridsterUtils.checkTouchEvent(e);
     this.offsetTop = this.gridster.el.scrollTop - this.gridster.el.offsetTop;
     this.offsetLeft = this.gridster.el.scrollLeft - this.gridster.el.offsetLeft;
-    scroll(this.gridster, this.left, this.top, this.width, this.height, e, this.lastMouse, this.directionFunction, true, this.resizeEventScrollType);
 
+    // resize first: whether to scroll depends on the size this move gives the item, not the previous one
     const scale = this.gridster.$options().scale;
     this.directionFunction({
       clientX: this.originalClientX + (e.clientX - this.originalClientX) / scale,
       clientY: this.originalClientY + (e.clientY - this.originalClientY) / scale
     });
+    scroll(this.gridster, this.left, this.top, this.width, this.height, e, this.lastMouse, this.directionFunction, true, this.resizeEventScrollType);
 
     this.lastMouse.clientX = e.clientX;
     this.lastMouse.clientY = e.clientY;
@@ -289,7 +296,8 @@ export class GridsterResizable {
     this.touchmove?.();
     this.touchend?.();
     this.touchcancel?.();
-    this.mousemove = this.mouseup = this.mouseleave = this.cancelOnBlur = this.touchmove = this.touchend = this.touchcancel = null!;
+    this.nativeDrag?.();
+    this.mousemove = this.mouseup = this.mouseleave = this.cancelOnBlur = this.touchmove = this.touchend = this.touchcancel = this.nativeDrag = null!;
   }
 
   cancelResize = (): void => {

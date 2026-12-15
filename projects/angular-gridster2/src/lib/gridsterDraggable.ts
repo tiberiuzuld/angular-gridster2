@@ -46,6 +46,7 @@ export class GridsterDraggable {
   mouseup: () => void;
   mouseleave: () => void;
   contextmenu: () => void;
+  nativeDrag: () => void;
   cancelOnBlur: () => void;
   touchmove: () => void;
   touchend: () => void;
@@ -109,6 +110,8 @@ export class GridsterDraggable {
     this.cancelOnBlur = this.gridsterItem.renderer.listen('window', 'blur', this.dragStop);
     this.touchend = this.gridsterItem.renderer.listen('document', 'touchend', this.dragStop);
     this.touchcancel = this.gridsterItem.renderer.listen('document', 'touchcancel', this.dragStop);
+    // the browser would start dragging selected text or an image and stop sending mouse events
+    this.nativeDrag = this.gridsterItem.renderer.listen('document', 'dragstart', (event: Event) => event.preventDefault());
     this.gridsterItem.renderer.addClass(this.gridsterItem.el, 'gridster-item-moving');
     this.gridsterItem.isMoving.set(true);
     this.margin = $options.margin;
@@ -144,7 +147,10 @@ export class GridsterDraggable {
 
   dragMove = (e: MouseEvent): void => {
     e.stopPropagation();
-    e.preventDefault();
+    // a touchmove that belongs to a scroll already in progress cannot be cancelled; trying only logs a browser warning
+    if (e.cancelable) {
+      e.preventDefault();
+    }
     GridsterUtils.checkTouchEvent(e);
 
     // get the directions of the mouse event
@@ -154,9 +160,11 @@ export class GridsterDraggable {
     if (directions.length) {
       this.offsetLeft = this.gridster.el.scrollLeft - this.gridster.el.offsetLeft;
       this.offsetTop = this.gridster.el.scrollTop - this.gridster.el.offsetTop;
-      scroll(this.gridster, this.left, this.top, this.width, this.height, e, this.lastMouse, this.calculateItemPositionFromMousePosition);
-
+      const previousMouse = { clientX: this.lastMouse.clientX, clientY: this.lastMouse.clientY };
+      // move the item first: whether to scroll depends on where this move puts it, and judging by the
+      // previous position missed the move that reached the edge, so the grid only scrolled after another one
       this.calculateItemPositionFromMousePosition(e);
+      scroll(this.gridster, this.left, this.top, this.width, this.height, e, previousMouse, this.calculateItemPositionFromMousePosition);
     }
   };
 
@@ -244,6 +252,7 @@ export class GridsterDraggable {
     this.mouseup?.();
     this.mouseleave?.();
     this.contextmenu?.();
+    this.nativeDrag?.();
     this.touchmove?.();
     this.touchend?.();
     this.touchcancel?.();
@@ -252,6 +261,7 @@ export class GridsterDraggable {
       this.mouseup =
       this.mouseleave =
       this.contextmenu =
+      this.nativeDrag =
       this.touchmove =
       this.touchend =
       this.touchcancel =
@@ -403,6 +413,9 @@ export class GridsterDraggable {
     const cancelTouchMove = this.gridsterItem.renderer.listen('document', 'touchmove', cancelMove);
     const cancelTouchEnd = this.gridsterItem.renderer.listen('document', 'touchend', cancelDrag);
     const cancelTouchCancel = this.gridsterItem.renderer.listen('document', 'touchcancel', cancelDrag);
+    // pressing on selected text or an image starts a browser drag, after which no mouseup is sent:
+    // an item drag started then could never be dropped
+    const cancelNativeDrag = this.gridsterItem.renderer.listen('document', 'dragstart', cancelDrag);
 
     function cancelMove(eventMove: MouseEvent): void {
       GridsterUtils.checkTouchEvent(eventMove);
@@ -419,6 +432,7 @@ export class GridsterDraggable {
       cancelTouchMove();
       cancelTouchEnd();
       cancelTouchCancel();
+      cancelNativeDrag();
     }
   };
 
