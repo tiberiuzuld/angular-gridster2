@@ -96,7 +96,9 @@ export class GridsterItem implements OnInit, OnDestroy {
   isResizing = signal(false);
 
   zIndex = computed(() => {
-    const base = this.getLayerIndex() + this.gridster.$options().baseLayerIndex;
+    // every layer takes two z-index steps: one for its items at rest and one for the item being moved,
+    // so a moving item is above the rest of its own layer and still below the layer above it
+    const base = this.getLayerIndex() * 2 + this.gridster.$options().baseLayerIndex;
     return this.isMoving() || this.isResizing() ? base + 1 : base;
   });
 
