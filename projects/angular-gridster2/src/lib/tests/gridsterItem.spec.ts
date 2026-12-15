@@ -75,4 +75,22 @@ describe('gridster item', () => {
       expect(item.zIndex()).toBe(5);
     });
   });
+
+  it('gives the init callbacks the size of the item (#624)', async () => {
+    const sizes: (number | undefined)[][] = [];
+    const record = (_item: GridsterItemConfig, component: GridsterItem): number => sizes.push([component.width, component.height]);
+
+    await render({ gridType: 'fixed', fixedColWidth: 100, fixedRowHeight: 50, margin: 10, itemInitCallback: record }, [
+      { x: 0, y: 0, cols: 2, rows: 3, initCallback: record }
+    ]);
+    // adding an item lays out the grid on a timer
+    await new Promise(resolve => setTimeout(resolve));
+    await fixture.whenStable();
+
+    // 2 columns of 110px and 3 rows of 60px, less one margin
+    expect(sizes).toEqual([
+      [210, 170],
+      [210, 170]
+    ]);
+  });
 });

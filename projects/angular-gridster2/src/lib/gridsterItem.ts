@@ -143,6 +143,10 @@ export class GridsterItem implements OnInit, OnDestroy {
     this.left = left;
 
     const item = this.item();
+    // the size is stored before the init callbacks run, so they can read it
+    const sizeChanged = width !== this.width || height !== this.height;
+    this.width = width;
+    this.height = height;
     if (!this.init && width > 0 && height > 0) {
       this.init = true;
       if (item.initCallback) {
@@ -160,9 +164,7 @@ export class GridsterItem implements OnInit, OnDestroy {
         });
       }
     }
-    if (width !== this.width || height !== this.height) {
-      this.width = width;
-      this.height = height;
+    if (sizeChanged) {
       if (options.itemResizeCallback) {
         options.itemResizeCallback(item, this);
       }

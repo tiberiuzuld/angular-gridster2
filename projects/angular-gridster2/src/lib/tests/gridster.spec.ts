@@ -451,3 +451,27 @@ describe('size of the grid element', () => {
     expect(observers[0].disconnect).toHaveBeenCalledOnce();
   });
 });
+
+describe('gridster initCallback', () => {
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection()],
+      imports: [Gridster, GridsterPreview],
+      schemas: [NO_ERRORS_SCHEMA]
+    }).compileComponents();
+  });
+
+  it('runs once before the first layout, so options changed there still apply to it', async () => {
+    const fixture = TestBed.createComponent(Gridster);
+    const initCallback = vi.fn((gridster: Gridster) => {
+      gridster.options().minCols = 7;
+    });
+    fixture.componentRef.setInput('options', { gridType: 'fit', minCols: 2, initCallback });
+    await fixture.whenStable();
+    fixture.componentInstance.calculateLayout();
+
+    expect(initCallback).toHaveBeenCalledOnce();
+    expect(initCallback).toHaveBeenCalledWith(fixture.componentInstance, fixture.componentInstance.api);
+    expect(fixture.componentInstance.columns).toBe(7);
+  });
+});
