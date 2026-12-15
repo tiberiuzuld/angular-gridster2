@@ -18,6 +18,9 @@ export class GridsterRenderer {
    */
   private lastGridRowStyles: Record<number, GridRowCachedStyle> = {};
 
+  /** the items keepOrderInMobile gave an order */
+  private orderedItems = new WeakSet<Element>();
+
   constructor(private gridster: Gridster) {}
 
   updateItem(el: Element, item: GridsterItemConfig, renderer: Renderer2): void {
@@ -41,6 +44,17 @@ export class GridsterRenderer {
       }
 
       renderer.setStyle(el, 'margin-bottom', $options.margin + 'px');
+      // row by row, as in the grid: gridster is a flex column then, see updateGridster()
+      if ($options.keepOrderInMobile) {
+        // from 1: other content inside gridster keeps order 0, before the items. maxCols does not change
+        // with the layout, so items rendered at different times compare; capped, as it can be unbounded
+        // and order is an integer
+        const rowStep = Math.min($options.maxCols, 10000);
+        renderer.setStyle(el, 'order', String(1 + item.y * rowStep + item.x));
+        this.orderedItems.add(el);
+      } else {
+        this.clearOrder(el, renderer);
+      }
       renderer.setStyle(el, $options.dirType === DirTypes.LTR ? 'margin-right' : 'margin-left', '');
     } else {
       const x = Math.round(this.gridster.curColWidth * item.x);
@@ -55,11 +69,24 @@ export class GridsterRenderer {
       // clear the margins mobile mode sets
       renderer.setStyle(el, 'margin-bottom', null);
       renderer.setStyle(el, $options.dirType === DirTypes.LTR ? 'margin-right' : 'margin-left', null);
+      this.clearOrder(el, renderer);
+    }
+  }
+
+  /** removes the order keepOrderInMobile gave an item, and only that: an app can set its own */
+  private clearOrder(el: Element, renderer: Renderer2): void {
+    if (this.orderedItems.delete(el)) {
+      renderer.setStyle(el, 'order', '');
     }
   }
 
   updateGridster(): void {
     const $options = this.gridster.$options();
+    if ($options.keepOrderInMobile) {
+      this.gridster.renderer.addClass(this.gridster.el, 'keep-order');
+    } else {
+      this.gridster.renderer.removeClass(this.gridster.el, 'keep-order');
+    }
     let addClass = '';
     let removeClass1 = '';
     let removeClass2 = '';

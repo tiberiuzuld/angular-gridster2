@@ -37,6 +37,7 @@ export class GridTypes {
     fixedRowHeight: 105,
     keepFixedHeightInMobile: false,
     keepFixedWidthInMobile: false,
+    keepOrderInMobile: false,
     mobileBreakpoint: 640,
     useBodyForBreakpoint: false,
     pushItems: true,

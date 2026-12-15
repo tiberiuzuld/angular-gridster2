@@ -12,6 +12,7 @@ export const GridsterConfigService: GridsterConfig = {
   fixedRowHeight: 250, // fixed row height for gridType: 'fixed'
   keepFixedHeightInMobile: false, // keep the height from fixed gridType in mobile layout
   keepFixedWidthInMobile: false, // keep the width from fixed gridType in mobile layout
+  keepOrderInMobile: false, // stack the items in mobile layout row by row, as they are in the grid, instead of in the order of the items in the DOM
   setGridSize: false, // sets grid size depending on content
   compactType: CompactType.None, // compact items: 'none' | 'compactUp' | 'compactLeft' | 'compactUp&Left' | 'compactLeft&Up'
   mobileBreakpoint: 640, // if the screen is not wider that this, remove the grid layout and stack the items

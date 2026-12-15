@@ -36,6 +36,17 @@ gridster.mobile gridster-item {
   position: relative;
 }
 
+/* keepOrderInMobile: the items are stacked by their order style, row by row as in the grid */
+gridster.mobile.keep-order {
+  display: flex;
+  flex-direction: column;
+}
+
+gridster.mobile.keep-order gridster-item {
+  /* keep their height: flex items would shrink to fit the grid's height */
+  flex: 0 0 auto;
+}
+
 gridster.gridSize {
   height: initial;
   width: initial;
@@ -53,14 +64,16 @@ gridster .gridster-spacer {
   pointer-events: none;
 }
 
-gridster .gridster-column, gridster .gridster-row {
+gridster .gridster-column,
+gridster .gridster-row {
   position: absolute;
   display: none;
-  transition: transform .3s;
+  transition: transform 0.3s;
   box-sizing: border-box;
 }
 
-gridster.display-grid .gridster-column, gridster.display-grid .gridster-row {
+gridster.display-grid .gridster-column,
+gridster.display-grid .gridster-row {
   display: block;
 }
 

@@ -75,6 +75,7 @@ export type GridsterConfig = {
   fixedRowHeight?: number;
   keepFixedHeightInMobile?: boolean;
   keepFixedWidthInMobile?: boolean;
+  keepOrderInMobile?: boolean;
   setGridSize?: boolean;
   compactType?: compactTypes;
   mobileBreakpoint?: number;
