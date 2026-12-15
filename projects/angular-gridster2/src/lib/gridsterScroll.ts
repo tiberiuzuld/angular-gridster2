@@ -55,7 +55,10 @@ export function scroll(
 
   const offsetWidth = gridsterElement.offsetWidth;
   const offsetHeight = gridsterElement.offsetHeight;
-  const offsetLeft = gridsterElement.scrollLeft;
+  const isRTL = $options.dirType === DirTypes.RTL;
+  // in RTL left is measured from the right edge, and scrollLeft is 0 there and negative from there on:
+  // compare with the scrolled distance
+  const offsetLeft = isRTL ? Math.abs(gridsterElement.scrollLeft) : gridsterElement.scrollLeft;
   const offsetTop = gridsterElement.scrollTop;
 
   const { clientX, clientY } = event;
@@ -85,8 +88,6 @@ export function scroll(
   if (!$options.disableScrollHorizontal) {
     const elemRightOffset = offsetLeft + offsetWidth - left - width;
     const elemLeftOffset = left - offsetLeft;
-
-    const isRTL = $options.dirType === DirTypes.RTL;
 
     if (elemRightOffset <= scrollSensitivity) {
       cancelW();
@@ -185,19 +186,32 @@ function startHorizontalScroll(sign: number, calculateItemPosition: CalculatePos
     const delta = (timestamp - lastUpdate) / intervalDuration;
     lastUpdate = timestamp;
 
-    const scrollAmount = sign * Math.round(scrollSpeed * delta);
-    const left = isRTL ? -scrollAmount : scrollAmount;
+    let step = sign * Math.round(scrollSpeed * delta);
+    let reachedEnd = false;
+    // the scrolled distance: scrollLeft is negative in RTL
+    const scrolled = isRTL ? -gridsterElement.scrollLeft : gridsterElement.scrollLeft;
 
-    // check if maximum scroll position is reached
-    if (scrollE && gridsterElement.scrollLeft + left > maxScrollX) {
-      cancelHorizontalScroll();
-      return;
+    // clamp the step to the remaining distance, never scrolling backwards
+    if (scrollW && scrolled + step <= 0) {
+      step = Math.min(0, -scrolled);
+      reachedEnd = true;
+    } else if (scrollE && scrolled + step > maxScrollX) {
+      step = Math.max(0, maxScrollX - scrolled);
+      reachedEnd = true;
     }
 
-    gridsterElement.scrollLeft += left;
-    lastMouseX += left;
-    calculateItemPosition({ clientX: lastMouseX, clientY: lastMouseY });
-    animationH = requestAnimation(callback);
+    if (step !== 0) {
+      const left = isRTL ? -step : step;
+      gridsterElement.scrollLeft += left;
+      lastMouseX += left;
+      calculateItemPosition({ clientX: lastMouseX, clientY: lastMouseY });
+    }
+
+    if (reachedEnd) {
+      cancelHorizontalScroll();
+    } else {
+      animationH = requestAnimation(callback);
+    }
   };
 
   animationH = requestAnimation(callback);

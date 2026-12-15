@@ -61,4 +61,16 @@ describe('GridsterResizable', () => {
     expect(gridsterItem.setSize).not.toHaveBeenCalled();
     expect(gridsterItem.checkItemChanges).not.toHaveBeenCalled();
   });
+
+  it('measures the scroll offset in the direction of the grid', () => {
+    const offset = (dirType: string, scrollLeft: number): number => {
+      const gridster = { $options: () => ({ dirType }), el: { scrollLeft, offsetLeft: 30 } };
+      const resizable = new GridsterResizable({} as GridsterItem, gridster as unknown as Gridster, {} as NgZone);
+      return (resizable as unknown as { getOffsetLeft(): number }).getOffsetLeft();
+    };
+
+    expect(offset('ltr', 200)).toBe(170);
+    // scrolled 200px toward the far end of an RTL grid: scrollLeft is negative there
+    expect(offset('rtl', -200)).toBe(170);
+  });
 });

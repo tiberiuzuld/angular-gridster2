@@ -46,27 +46,10 @@ export class GridsterRenderer {
       this.setCellPosition(renderer, el, x, y);
       renderer.setStyle(el, 'width', width + 'px');
       renderer.setStyle(el, 'height', height + 'px');
-      let marginBottom: string | null = null;
-      let marginRight: string | null = null;
-      if ($options.outerMargin) {
-        if (this.gridster.rows === item.rows + item.y) {
-          if ($options.outerMarginBottom !== null) {
-            marginBottom = $options.outerMarginBottom + 'px';
-          } else {
-            marginBottom = $options.margin + 'px';
-          }
-        }
-        if (this.gridster.columns === item.cols + item.x) {
-          if ($options.outerMarginRight !== null) {
-            marginRight = $options.outerMarginRight + 'px';
-          } else {
-            marginRight = $options.margin + 'px';
-          }
-        }
-      }
-
-      renderer.setStyle(el, 'margin-bottom', marginBottom);
-      renderer.setStyle(el, $options.dirType === DirTypes.LTR ? 'margin-right' : 'margin-left', marginRight);
+      // the outer margin after the last row and column comes from the spacer, see getSpacerStyle();
+      // clear the margins mobile mode sets
+      renderer.setStyle(el, 'margin-bottom', null);
+      renderer.setStyle(el, $options.dirType === DirTypes.LTR ? 'margin-right' : 'margin-left', null);
     }
   }
 
@@ -179,18 +162,16 @@ export class GridsterRenderer {
     return newPos.style;
   }
 
-  getLeftPosition(d: number): { left: string } | { transform: string } {
+  getLeftPosition(d: number): { left: string } | { right: string } | { transform: string } {
     const $options = this.gridster.$options();
-    const dPosition = $options.dirType === DirTypes.RTL ? -d : d;
+    const isRTL = $options.dirType === DirTypes.RTL;
     if ($options.useTransformPositioning) {
       return {
-        transform: 'translateX(' + dPosition + 'px)'
-      };
-    } else {
-      return {
-        left: this.getLeftMargin() + dPosition + 'px'
+        transform: 'translateX(' + (isRTL ? -d : d) + 'px)'
       };
     }
+    // in RTL the first column is on the right: measure from the right edge
+    return isRTL ? { right: this.getRightMargin() + d + 'px' } : { left: this.getLeftMargin() + d + 'px' };
   }
 
   getTopPosition(d: number): { top: string } | { transform: string } {
@@ -211,19 +192,65 @@ export class GridsterRenderer {
     } else {
       renderer.setStyle(el, 'top', '');
       renderer.setStyle(el, 'left', '');
+      renderer.setStyle(el, 'right', '');
     }
   }
 
   setCellPosition(renderer: Renderer2, el: Element, x: number, y: number): void {
     const $options = this.gridster.$options();
-    const xPosition = $options.dirType === DirTypes.RTL ? -x : x;
+    const isRTL = $options.dirType === DirTypes.RTL;
     if ($options.useTransformPositioning) {
-      const transform = 'translate3d(' + xPosition + 'px, ' + y + 'px, 0)';
+      const transform = 'translate3d(' + (isRTL ? -x : x) + 'px, ' + y + 'px, 0)';
       renderer.setStyle(el, 'transform', transform);
     } else {
-      renderer.setStyle(el, 'left', this.getLeftMargin() + xPosition + 'px');
+      // in RTL the first column is on the right: measure from the right edge, and clear the other side
+      renderer.setStyle(el, isRTL ? 'right' : 'left', (isRTL ? this.getRightMargin() : this.getLeftMargin()) + x + 'px');
+      renderer.setStyle(el, isRTL ? 'left' : 'right', '');
       renderer.setStyle(el, 'top', this.getTopMargin() + y + 'px');
     }
+  }
+
+  /**
+   * Style of an invisible box as large as the grid with its outer margins, on the axes the grid scrolls
+   * along. Items are positioned absolutely, and the padding of a scroll container does not extend its
+   * scrollable area past them, so without it the outer margin after the last row and column was missing
+   * and rows without items (minRows, addEmptyRowsCount) could not be scrolled to.
+   */
+  getSpacerStyle(): Record<string, string> {
+    const $options = this.gridster.$options();
+    const type = $options.gridType;
+    const scrollsX = type === GridType.Fixed || type === GridType.ScrollHorizontal || type === GridType.HorizontalFixed;
+    const scrollsY = type === GridType.Fixed || type === GridType.ScrollVertical || type === GridType.VerticalFixed;
+    // a grid that sets its own size, or does not scroll, has no scrollable area to extend
+    if (this.gridster.mobile || $options.setGridSize || (!scrollsX && !scrollsY)) {
+      return { display: 'none' };
+    }
+    const width = scrollsX ? this.getLeftMargin() + this.gridster.columns * this.gridster.curColWidth - $options.margin + this.getRightMargin() : 1;
+    const height = scrollsY ? this.getTopMargin() + this.gridster.rows * this.gridster.curRowHeight - $options.margin + this.getBottomMargin() : 1;
+    return {
+      display: 'block',
+      width: width + 'px',
+      height: height + 'px',
+      // in RTL the first column is on the right, and the grid scrolls to the left
+      left: $options.dirType === DirTypes.RTL ? 'auto' : '0',
+      right: $options.dirType === DirTypes.RTL ? '0' : 'auto'
+    };
+  }
+
+  getRightMargin(): number {
+    const $options = this.gridster.$options();
+    if (!$options.outerMargin) {
+      return 0;
+    }
+    return $options.outerMarginRight !== null ? $options.outerMarginRight : $options.margin;
+  }
+
+  getBottomMargin(): number {
+    const $options = this.gridster.$options();
+    if (!$options.outerMargin) {
+      return 0;
+    }
+    return $options.outerMarginBottom !== null ? $options.outerMarginBottom : $options.margin;
   }
 
   getLeftMargin(): number {

@@ -138,7 +138,7 @@ export class GridsterResizable {
     this.outerMarginRight = $options.outerMarginRight;
     this.outerMarginBottom = $options.outerMarginBottom;
     this.outerMarginLeft = $options.outerMarginLeft;
-    this.offsetLeft = this.gridster.el.scrollLeft - this.gridster.el.offsetLeft;
+    this.offsetLeft = this.getOffsetLeft();
     this.offsetTop = this.gridster.el.scrollTop - this.gridster.el.offsetTop;
     this.diffLeft = e.clientX + this.offsetLeft - this.left;
     this.diffRight = e.clientX + this.offsetLeft - this.right;
@@ -238,7 +238,7 @@ export class GridsterResizable {
     }
     GridsterUtils.checkTouchEvent(e);
     this.offsetTop = this.gridster.el.scrollTop - this.gridster.el.offsetTop;
-    this.offsetLeft = this.gridster.el.scrollLeft - this.gridster.el.offsetLeft;
+    this.offsetLeft = this.getOffsetLeft();
 
     // resize first: whether to scroll depends on the size this move gives the item, not the previous one
     const scale = this.gridster.$options().scale;
@@ -287,6 +287,15 @@ export class GridsterResizable {
       }
     });
   };
+
+  /**
+   * Horizontal scroll offset of the grid, in the direction of the grid. The pointer is mirrored in RTL,
+   * where the scrolled distance grows as scrollLeft goes negative, so the scroll offset is mirrored too.
+   */
+  private getOffsetLeft(): number {
+    const scrollLeft = this.gridster.el.scrollLeft;
+    return (this.gridster.$options().dirType === DirTypes.RTL ? -scrollLeft : scrollLeft) - this.gridster.el.offsetLeft;
+  }
 
   private removeDragListeners(): void {
     this.mousemove?.();

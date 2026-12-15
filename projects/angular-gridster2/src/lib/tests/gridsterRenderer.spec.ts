@@ -46,12 +46,11 @@ describe('gridsterRenderer service', () => {
       return styles;
     }
 
-    it('uses outerMarginRight when only the right outer margin is set', () => {
-      expect(render({ outerMarginRight: 30 })['margin-right']).toBe('30px');
-    });
+    it('does not give the last row and column margins, the spacer extends the grid instead', () => {
+      const styles = render({ outerMarginRight: 30, outerMarginBottom: 40 });
 
-    it('falls back to margin when only the bottom outer margin is set', () => {
-      expect(render({ outerMarginBottom: 40 })['margin-right']).toBe('10px');
+      expect(styles['margin-right']).toBeNull();
+      expect(styles['margin-bottom']).toBeNull();
     });
 
     it('clears the leading margin of the configured direction in mobile mode', () => {
@@ -75,5 +74,97 @@ describe('gridsterRenderer service', () => {
     // 4 columns of 90px with three 10px gaps
     expect(renderer.getGridRowStyle(0).width).toBe('390px');
     expect(renderer.getGridColumnStyle(3).width).toBe('90px');
+  });
+
+  describe('spacer', () => {
+    function spacer(options: Record<string, unknown>, state: Record<string, unknown> = {}): Record<string, string> {
+      const gridster = {
+        $options: signal({
+          gridType: 'fixed',
+          margin: 10,
+          outerMargin: true,
+          outerMarginTop: null,
+          outerMarginRight: null,
+          outerMarginBottom: null,
+          outerMarginLeft: null,
+          setGridSize: false,
+          dirType: 'ltr',
+          ...options
+        }),
+        mobile: false,
+        columns: 4,
+        rows: 3,
+        curColWidth: 100,
+        curRowHeight: 50,
+        ...state
+      };
+      return new GridsterRenderer(gridster as never).getSpacerStyle();
+    }
+
+    it('ends one outer margin after the last row and column', () => {
+      // 4 columns of 100px less the last gap, and a 10px outer margin on each side
+      expect(spacer({})).toMatchObject({ display: 'block', width: '410px', height: '160px', left: '0' });
+      expect(spacer({ outerMarginRight: 30, outerMarginBottom: 40 })).toMatchObject({ width: '430px', height: '190px' });
+      expect(spacer({ outerMargin: false })).toMatchObject({ width: '390px', height: '140px' });
+    });
+
+    it('counts every row of the grid, also rows without items', () => {
+      expect(spacer({}, { rows: 20 }).height).toBe('1010px');
+    });
+
+    it('extends only the axes the grid scrolls along', () => {
+      expect(spacer({ gridType: 'scrollVertical' })).toMatchObject({ width: '1px', height: '160px' });
+      expect(spacer({ gridType: 'verticalFixed' })).toMatchObject({ width: '1px', height: '160px' });
+      expect(spacer({ gridType: 'scrollHorizontal' })).toMatchObject({ width: '410px', height: '1px' });
+      expect(spacer({ gridType: 'horizontalFixed' })).toMatchObject({ width: '410px', height: '1px' });
+    });
+
+    it('is hidden where there is no scrollable area to extend', () => {
+      expect(spacer({ gridType: 'fit' })).toEqual({ display: 'none' });
+      expect(spacer({ setGridSize: true })).toEqual({ display: 'none' });
+      expect(spacer({}, { mobile: true })).toEqual({ display: 'none' });
+    });
+
+    it('starts from the right in RTL', () => {
+      expect(spacer({ dirType: 'rtl' })).toMatchObject({ right: '0', left: 'auto' });
+    });
+  });
+
+  describe('right-to-left without transform positioning', () => {
+    function positions(dirType: string): { item: Record<string, string>; column: Record<string, string> } {
+      const item: Record<string, string> = {};
+      const gridster = {
+        $options: signal({
+          margin: 10,
+          outerMargin: true,
+          outerMarginLeft: 30,
+          outerMarginRight: 20,
+          outerMarginTop: null,
+          dirType,
+          useTransformPositioning: false
+        }),
+        gridRows: new Array(3),
+        curColWidth: 100,
+        curRowHeight: 50
+      };
+      const renderer = new GridsterRenderer(gridster as never);
+      renderer.setCellPosition({ setStyle: (_el: unknown, name: string, value: string) => (item[name] = value) } as never, {} as never, 200, 50);
+      return { item, column: renderer.getGridColumnStyle(2) };
+    }
+
+    it('places items and grid lines from the right edge, past the right outer margin', () => {
+      const { item, column } = positions('rtl');
+
+      expect(item).toEqual({ right: '220px', left: '', top: '60px' });
+      expect(column).toMatchObject({ right: '220px' });
+      expect(column['left']).toBeUndefined();
+    });
+
+    it('places them from the left edge in LTR', () => {
+      const { item, column } = positions('ltr');
+
+      expect(item).toEqual({ left: '230px', right: '', top: '60px' });
+      expect(column).toMatchObject({ left: '230px' });
+    });
   });
 });

@@ -83,4 +83,69 @@ describe('gridsterScroll', () => {
     expect(calculate).not.toHaveBeenCalled();
     expect(frames).toHaveLength(0);
   });
+
+  describe('horizontal', () => {
+    function makeGridster(scrollLeft: number, dirType: string, maxCols = 100) {
+      return {
+        $options: () => ({
+          scrollSensitivity: 10,
+          scrollSpeed: 20,
+          disableScrollVertical: true,
+          disableScrollHorizontal: false,
+          dirType,
+          maxCols,
+          margin: 10
+        }),
+        curColWidth: 100,
+        el: { offsetWidth: 500, offsetHeight: 500, scrollLeft, scrollTop: 0 }
+      };
+    }
+
+    it('scrolls an RTL grid toward its far end, which is a negative scrollLeft', () => {
+      const gridster = makeGridster(0, 'rtl');
+      const calculate = vi.fn();
+      // left is measured from the right edge: the far edge of the item is 5px before the visible end
+      scroll(gridster as never, 395, 0, 100, 100, { clientX: 5, clientY: 50 } as MouseEvent, { clientX: 6, clientY: 50 }, calculate);
+      runFrame(0);
+      runFrame(40);
+
+      expect(gridster.el.scrollLeft).toBe(-20);
+      // the pointer moves with the content, to the left
+      expect(calculate).toHaveBeenLastCalledWith({ clientX: -15, clientY: 50 });
+    });
+
+    it('scrolls an RTL grid back to its start and then stops', () => {
+      const gridster = makeGridster(-30, 'rtl');
+      const calculate = vi.fn();
+      // the near edge of the item is 5px past the start of the visible part
+      scroll(gridster as never, 35, 0, 100, 100, { clientX: 450, clientY: 50 } as MouseEvent, { clientX: 449, clientY: 50 }, calculate);
+      runFrame(0);
+      runFrame(40);
+      runFrame(80);
+
+      expect(gridster.el.scrollLeft).toBe(0);
+      expect(frames).toHaveLength(0);
+    });
+
+    it('stops an RTL grid at the far end', () => {
+      // maxScrollX = 10 * 100 + 10 - 500 = 510
+      const gridster = makeGridster(-495, 'rtl', 10);
+      scroll(gridster as never, 890, 0, 100, 100, { clientX: 5, clientY: 50 } as MouseEvent, { clientX: 6, clientY: 50 }, vi.fn());
+      runFrame(0);
+      runFrame(40);
+
+      expect(gridster.el.scrollLeft).toBe(-510);
+      expect(frames).toHaveLength(0);
+    });
+
+    it('scrolls the remaining distance to the end in LTR and then stops', () => {
+      const gridster = makeGridster(495, 'ltr', 10);
+      scroll(gridster as never, 890, 0, 100, 100, { clientX: 495, clientY: 50 } as MouseEvent, { clientX: 494, clientY: 50 }, vi.fn());
+      runFrame(0);
+      runFrame(40);
+
+      expect(gridster.el.scrollLeft).toBe(510);
+      expect(frames).toHaveLength(0);
+    });
+  });
 });

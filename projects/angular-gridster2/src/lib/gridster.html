@@ -1,3 +1,4 @@
+<div class="gridster-spacer" [ngStyle]="gridRenderer.getSpacerStyle()"></div>
 @for (_ of gridColumns; track i; let i = $index) {
   <div class="gridster-column" [ngStyle]="gridRenderer.getGridColumnStyle(i)"></div>
 }

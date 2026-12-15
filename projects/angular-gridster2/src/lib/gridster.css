@@ -46,6 +46,13 @@ gridster.gridSize.fit {
   width: 100%;
 }
 
+gridster .gridster-spacer {
+  position: absolute;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 gridster .gridster-column, gridster .gridster-row {
   position: absolute;
   display: none;

@@ -128,7 +128,9 @@ export class GridsterDraggable {
     this.width = this.gridsterItem.width;
     this.height = this.gridsterItem.height;
     if ($options.dirType === DirTypes.RTL) {
-      this.diffLeft = e.clientX - this.gridster.el.scrollWidth + this.gridsterItem.left;
+      // left is measured from the right edge in RTL, so it grows as the pointer moves left; the same
+      // formula as LTR with the pointer mirrored, which does not depend on the width of the content
+      this.diffLeft = -(e.clientX + this.offsetLeft) - this.margin - this.left;
     } else {
       this.diffLeft = e.clientX + this.offsetLeft - this.margin - this.left;
     }
@@ -186,7 +188,7 @@ export class GridsterDraggable {
 
   calculateItemPositionWithScale(e: MouseEvent, scale: number): void {
     if (this.gridster.$options().dirType === DirTypes.RTL) {
-      this.left = this.gridster.el.scrollWidth - this.originalClientX + (e.clientX - this.originalClientX) / scale + this.diffLeft;
+      this.left = -(this.originalClientX + (e.clientX - this.originalClientX) / scale + this.offsetLeft) - this.diffLeft;
     } else {
       this.left = this.originalClientX + (e.clientX - this.originalClientX) / scale + this.offsetLeft - this.diffLeft;
     }
@@ -196,7 +198,7 @@ export class GridsterDraggable {
   calculateItemPositionWithoutScale(e: MouseEvent): void {
     const isRTL = this.gridster.$options().dirType === DirTypes.RTL;
     if (isRTL) {
-      this.left = this.gridster.el.offsetWidth - (e.clientX + this.offsetLeft - this.diffLeft);
+      this.left = -(e.clientX + this.offsetLeft) - this.diffLeft;
     } else {
       this.left = e.clientX + this.offsetLeft - this.diffLeft;
     }
