@@ -1,6 +1,36 @@
 import { Gridster } from './gridster';
+import { DirTypes } from './gridsterConfig';
 import { GridsterItemConfig } from './gridsterItemConfig';
 import { GridsterUtils } from './gridsterUtils';
+
+/**
+ * moves an item that starts on a cell of the grid, but is too big to end inside it, back until it fits.
+ * A cell outside the grid is left as it is, for the item to be rejected.
+ */
+function fitInLimit(position: number, size: number, limit: number): number {
+  if (position >= 0 && position < limit && position + size > limit) {
+    return Math.max(limit - size, 0);
+  }
+  return position;
+}
+
+/**
+ * one axis of the item selected by dragging from the pressed cell to the cell under the pointer.
+ * The item starts as the smallest allowed one on the pressed cell, moved back only if it would end outside the grid,
+ * and it grows from there to the cell under the pointer, up to the biggest item allowed for an empty cell drag.
+ */
+function getDragRange(pressed: number, pointer: number, minSize: number, maxSize: number, limit: number): { start: number; size: number } {
+  const min = Math.max(minSize, 1);
+  const max = Math.max(maxSize, min);
+  let start = fitInLimit(pressed, min, limit);
+  let end = start + min - 1;
+  if (pointer > end) {
+    end = Math.min(pointer, start + max - 1);
+  } else if (pointer < start) {
+    start = Math.max(pointer, end - max + 1);
+  }
+  return { start, size: end - start + 1 };
+}
 
 export class GridsterEmptyCell {
   initialItem: GridsterItemConfig | null;
@@ -83,7 +113,12 @@ export class GridsterEmptyCell {
   }
 
   emptyCellClickCb = (e: MouseEvent): void => {
-    if (!this.gridster || this.gridster.movingItem || GridsterUtils.checkContentClassForEmptyCellClickEvent(this.gridster, e)) {
+    if (
+      !this.gridster ||
+      this.gridster.movingItem ||
+      GridsterUtils.checkContentClassForEmptyCellClickEvent(this.gridster, e) ||
+      this.isScrollbarEvent(e)
+    ) {
       return;
     }
     const item = this.getValidItemFromEvent(e);
@@ -98,7 +133,7 @@ export class GridsterEmptyCell {
   };
 
   emptyCellContextMenuCb = (e: MouseEvent): void => {
-    if (this.gridster.movingItem || GridsterUtils.checkContentClassForEmptyCellClickEvent(this.gridster, e)) {
+    if (this.gridster.movingItem || GridsterUtils.checkContentClassForEmptyCellClickEvent(this.gridster, e) || this.isScrollbarEvent(e)) {
       return;
     }
     e.preventDefault();
@@ -145,17 +180,20 @@ export class GridsterEmptyCell {
   };
 
   emptyCellMouseDown = (e: MouseEvent): void => {
-    if (GridsterUtils.checkContentClassForEmptyCellClickEvent(this.gridster, e)) {
+    if (GridsterUtils.checkContentClassForEmptyCellClickEvent(this.gridster, e) || this.isScrollbarEvent(e)) {
       return;
     }
     e.preventDefault();
     e.stopPropagation();
-    const item = this.getValidItemFromEvent(e);
+    // the preview is the item a release right away creates, so it is calculated like the rest of the drag
+    const pressed = this.getCellFromEvent(e);
+    const item = this.getValidItemFromEvent(e, { ...pressed, cols: 1, rows: 1 });
     const leftMouseButtonCode = 1;
     if (!item || (e.buttons !== leftMouseButtonCode && !(e instanceof TouchEvent))) {
       return;
     }
-    this.initialItem = item;
+    // the drag starts from the pressed cell, even when the previewed item was moved back to fit in the grid
+    this.initialItem = { ...item, ...pressed };
     this.gridster.movingItem = item;
     this.gridster.previewStyle();
     this.gridster.zone.runOutsideAngular(() => {
@@ -202,52 +240,100 @@ export class GridsterEmptyCell {
   };
 
   getPixelsX(e: MouseEvent, rect: ClientRect): number {
-    const scale = this.gridster.options().scale;
-    if (scale) {
-      return (e.clientX - rect.left) / scale + this.gridster.el.scrollLeft - this.gridster.gridRenderer.getLeftMargin();
+    const el = this.gridster.el;
+    const scale = this.gridster.options().scale || 1;
+    if (this.gridster.$options().dirType === DirTypes.RTL) {
+      // in RTL the first column is on the right, so the distance is measured from the right edge of the padding box:
+      // the right border is skipped (the vertical scrollbar is on the left, as part of clientLeft)
+      // and the scrolled distance is added, scrollLeft being 0 at the right-most position and negative from there on
+      const rightBorder = el.offsetWidth - el.clientLeft - el.clientWidth;
+      return (rect.right - e.clientX) / scale - rightBorder + Math.abs(el.scrollLeft) - this.getRightMargin();
     }
-    return e.clientX + this.gridster.el.scrollLeft - rect.left - this.gridster.gridRenderer.getLeftMargin();
+    return (e.clientX - rect.left) / scale - el.clientLeft + el.scrollLeft - this.gridster.gridRenderer.getLeftMargin();
   }
 
   getPixelsY(e: MouseEvent, rect: ClientRect): number {
-    const scale = this.gridster.options().scale;
-    if (scale) {
-      return (e.clientY - rect.top) / scale + this.gridster.el.scrollTop - this.gridster.gridRenderer.getTopMargin();
-    }
-    return e.clientY + this.gridster.el.scrollTop - rect.top - this.gridster.gridRenderer.getTopMargin();
+    const el = this.gridster.el;
+    const scale = this.gridster.options().scale || 1;
+    return (e.clientY - rect.top) / scale - el.clientTop + el.scrollTop - this.gridster.gridRenderer.getTopMargin();
   }
 
   getValidItemFromEvent(e: MouseEvent, oldItem?: GridsterItemConfig | null): GridsterItemConfig | undefined {
-    e.preventDefault();
-    e.stopPropagation();
-    GridsterUtils.checkTouchEvent(e);
-    const rect = this.gridster.el.getBoundingClientRect();
-    const x = this.getPixelsX(e, rect);
-    const y = this.getPixelsY(e, rect);
+    const cell = this.getCellFromEvent(e);
     const $options = this.gridster.$options();
-    const item: GridsterItemConfig = {
-      x: this.gridster.pixelsToPositionX(x, Math.floor, true),
-      y: this.gridster.pixelsToPositionY(y, Math.floor, true),
-      cols: $options.defaultItemCols,
-      rows: $options.defaultItemRows
-    };
+    let item: GridsterItemConfig;
     if (oldItem) {
-      item.cols = Math.min(Math.abs(oldItem.x - item.x) + 1, $options.emptyCellDragMaxCols);
-      item.rows = Math.min(Math.abs(oldItem.y - item.y) + 1, $options.emptyCellDragMaxRows);
-      if (oldItem.x < item.x) {
-        item.x = oldItem.x;
-      } else if (oldItem.x - item.x > $options.emptyCellDragMaxCols - 1) {
-        item.x = this.gridster.movingItem ? this.gridster.movingItem.x : 0;
-      }
-      if (oldItem.y < item.y) {
-        item.y = oldItem.y;
-      } else if (oldItem.y - item.y > $options.emptyCellDragMaxRows - 1) {
-        item.y = this.gridster.movingItem ? this.gridster.movingItem.y : 0;
-      }
+      const horizontal = getDragRange(oldItem.x, cell.x, $options.minItemCols, $options.emptyCellDragMaxCols, $options.maxCols);
+      const vertical = getDragRange(oldItem.y, cell.y, $options.minItemRows, $options.emptyCellDragMaxRows, $options.maxRows);
+      item = { x: horizontal.start, y: vertical.start, cols: horizontal.size, rows: vertical.size };
+    } else {
+      const cols = Math.max($options.defaultItemCols, $options.minItemCols);
+      const rows = Math.max($options.defaultItemRows, $options.minItemRows);
+      item = {
+        x: fitInLimit(cell.x, cols, $options.maxCols),
+        y: fitInLimit(cell.y, rows, $options.maxRows),
+        cols,
+        rows
+      };
     }
     if (!$options.enableOccupiedCellDrop && this.gridster.checkCollision(item)) {
       return;
     }
     return item;
+  }
+
+  /** the cell under the pointer, which can be outside the grid */
+  private getCellFromEvent(e: MouseEvent): { x: number; y: number } {
+    e.preventDefault();
+    e.stopPropagation();
+    GridsterUtils.checkTouchEvent(e);
+    const rect = this.gridster.el.getBoundingClientRect();
+    return {
+      x: this.gridster.pixelsToPositionX(this.getPixelsX(e, rect), Math.floor, true),
+      y: this.gridster.pixelsToPositionY(this.getPixelsY(e, rect), Math.floor, true)
+    };
+  }
+
+  private getRightMargin(): number {
+    const $options = this.gridster.$options();
+    if (!$options.outerMargin) {
+      return 0;
+    }
+    return $options.outerMarginRight !== null ? $options.outerMarginRight : $options.margin;
+  }
+
+  /**
+   * a press on the scrollbars of the grid scrolls it, the pointer is not over a cell.
+   * The pointer and the rect are in screen pixels, the sizes of the element are in layout pixels,
+   * which are not the same when the grid or a parent of it is scaled.
+   */
+  private isScrollbarEvent(e: MouseEvent): boolean {
+    if (e.clientX === undefined || e.clientY === undefined) {
+      return false;
+    }
+    const el = this.gridster.el;
+    const rect = el.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / (rect.width / el.offsetWidth || 1);
+    const y = (e.clientY - rect.top) / (rect.height / el.offsetHeight || 1);
+    const style = getComputedStyle(el);
+    const borderLeft = parseFloat(style.borderLeftWidth) || 0;
+    const borderRight = parseFloat(style.borderRightWidth) || 0;
+    const borderTop = parseFloat(style.borderTopWidth) || 0;
+    const borderBottom = parseFloat(style.borderBottomWidth) || 0;
+    // what is left of the element after the borders and the space of the cells is the scrollbar
+    if (el.offsetWidth - el.clientWidth - borderLeft - borderRight >= 1) {
+      // clientLeft is the left border and the vertical scrollbar, when that is on the left as in RTL
+      const onScrollbar =
+        el.clientLeft - borderLeft >= 1
+          ? x >= borderLeft && x < el.clientLeft
+          : x >= el.clientLeft + el.clientWidth && x < el.offsetWidth - borderRight;
+      if (onScrollbar) {
+        return true;
+      }
+    }
+    if (el.offsetHeight - el.clientHeight - borderTop - borderBottom >= 1) {
+      return y >= el.clientTop + el.clientHeight && y < el.offsetHeight - borderBottom;
+    }
+    return false;
   }
 }
