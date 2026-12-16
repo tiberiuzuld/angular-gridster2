@@ -438,6 +438,9 @@ export class Gridster implements OnInit, OnDestroy {
     this.cdRef.markForCheck();
   }
 
+  /** items moved off the place they asked for when added, checked again once the update that added them is done */
+  private itemsToRecheck: { itemComponent: GridsterItem; x: number; y: number }[] = [];
+
   addItem(itemComponent: GridsterItem): void {
     const $item = itemComponent.$item();
     const item = itemComponent.item();
@@ -453,9 +456,12 @@ export class Gridster implements OnInit, OnDestroy {
       itemComponent.itemChanged();
     }
     this.clampItemSize(itemComponent);
+    const requested = { itemComponent, x: $item.x, y: $item.y };
     if ($item.x === -1 || $item.y === -1) {
       this.autoPositionItem(itemComponent);
+      this.recheckLater(requested);
     } else if (this.checkCollision($item)) {
+      this.recheckLater(requested);
       if (!$options.disableWarnings) {
         itemComponent.notPlaced = true;
         console.warn(
@@ -471,6 +477,102 @@ export class Gridster implements OnInit, OnDestroy {
     }
     this.grid.push(itemComponent);
     this.calculateLayout$.next();
+  }
+
+  /**
+   * An item already in the grid can still be waiting for its new position in the update that adds items:
+   * a new item placed around its old one can overlap it once it moves, and the place the new item asked
+   * for can be free by then (#702).
+   */
+  private recheckLater(requested: { itemComponent: GridsterItem; x: number; y: number }): void {
+    if (this.itemsToRecheck.push(requested) === 1) {
+      queueMicrotask(() => this.recheckAddedItems());
+    }
+  }
+
+  private recheckAddedItems(): void {
+    // removed since, or a read-only item the grid cannot move
+    const items = this.itemsToRecheck.filter(r => this.grid.includes(r.itemComponent) && !Object.isFrozen(r.itemComponent.item()));
+    this.itemsToRecheck = [];
+    if (!items.length) {
+      return;
+    }
+    const order = this.grid.slice();
+    const before = new Map(
+      items.map(r => [r.itemComponent, { x: r.itemComponent.$item().x, y: r.itemComponent.$item().y, notPlaced: r.itemComponent.notPlaced }])
+    );
+    const unplaced: GridsterItem[] = [];
+    try {
+      // they are placed again among the items as they are now, the place each asked for first, in the order
+      // they were added, so one placed earlier around an old position does not keep another off its place
+      this.grid.splice(0, this.grid.length, ...order.filter(c => !before.has(c)));
+      const rest: GridsterItem[] = [];
+      for (const { itemComponent, x, y } of items) {
+        const $item = itemComponent.$item();
+        $item.x = x;
+        $item.y = y;
+        if (x !== -1 && y !== -1 && !this.checkCollision($item)) {
+          itemComponent.notPlaced = false;
+          this.grid.push(itemComponent);
+        } else {
+          rest.push(itemComponent);
+        }
+      }
+      // the ones that still fit where they are keep their place, before any other one looks for a new one
+      const toPosition: GridsterItem[] = [];
+      for (const itemComponent of rest) {
+        const $item = itemComponent.$item();
+        const from = before.get(itemComponent)!;
+        $item.x = from.x;
+        $item.y = from.y;
+        if (!itemComponent.notPlaced && !this.checkCollision($item)) {
+          this.grid.push(itemComponent);
+        } else {
+          toPosition.push(itemComponent);
+        }
+      }
+      const autoPosition = new Set(items.filter(r => r.x === -1 || r.y === -1).map(r => r.itemComponent));
+      for (const itemComponent of toPosition) {
+        const $item = itemComponent.$item();
+        const from = before.get(itemComponent)!;
+        // as when it was added: an item without a place always looks for one, one that asked for a taken
+        // place only when the grid may move it
+        if (autoPosition.has(itemComponent) || !itemComponent.notPlaced || !this.$options().disableAutoPositionOnConflict) {
+          if (this.getNextPossiblePosition($item)) {
+            itemComponent.notPlaced = false;
+          } else {
+            $item.x = from.x;
+            $item.y = from.y;
+            itemComponent.notPlaced = true;
+            unplaced.push(itemComponent);
+          }
+        }
+        this.grid.push(itemComponent);
+      }
+    } finally {
+      this.grid.splice(0, this.grid.length, ...order);
+    }
+    // the app hears of the changes once the grid holds all its items again
+    let changed = false;
+    for (const { itemComponent } of items) {
+      const $item = itemComponent.$item();
+      const from = before.get(itemComponent)!;
+      changed = changed || itemComponent.notPlaced !== from.notPlaced;
+      if ($item.x !== from.x || $item.y !== from.y) {
+        itemComponent.item().x = $item.x;
+        itemComponent.item().y = $item.y;
+        itemComponent.itemChanged();
+        changed = true;
+      }
+    }
+    if (unplaced.length && !this.$options().disableWarnings) {
+      for (const itemComponent of unplaced) {
+        console.warn("Can't be placed in the bounds of the dashboard!\n" + JSON.stringify(itemComponent.item(), ['cols', 'rows', 'x', 'y']));
+      }
+    }
+    if (changed) {
+      this.calculateLayout$.next();
+    }
   }
 
   /**
@@ -513,7 +615,11 @@ export class Gridster implements OnInit, OnDestroy {
   }
 
   removeItem(itemComponent: GridsterItem): void {
-    this.grid.splice(this.grid.indexOf(itemComponent), 1);
+    const index = this.grid.indexOf(itemComponent);
+    if (index === -1) {
+      return;
+    }
+    this.grid.splice(index, 1);
     this.calculateLayout$.next();
 
     const options = this.options();

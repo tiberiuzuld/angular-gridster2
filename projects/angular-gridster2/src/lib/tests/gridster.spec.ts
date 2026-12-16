@@ -1,8 +1,11 @@
-import { NO_ERRORS_SCHEMA, provideZonelessChangeDetection, signal } from '@angular/core';
+import { Component, NO_ERRORS_SCHEMA, provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 
 import { Gridster } from '../gridster';
+import { GridsterConfig } from '../gridsterConfig';
 import { GridsterItem } from '../gridsterItem';
+import { GridsterItemConfig } from '../gridsterItemConfig';
 import { GridsterPreview } from '../gridsterPreview';
 
 describe('gridster position helpers', () => {
@@ -543,5 +546,137 @@ describe('gridster size during a drag', () => {
     gridster.setGridDimensions();
     expect(gridster.rows).toBe(5);
     gridster.dragInProgress = false;
+  });
+});
+
+describe('items of a new layout', () => {
+  @Component({
+    template: `<gridster [options]="options">
+      @for (item of dashboard(); track item.id) {
+        <gridster-item [item]="item"></gridster-item>
+      }
+    </gridster>`,
+    imports: [Gridster, GridsterItem]
+  })
+  class Layouts {
+    options: GridsterConfig = { gridType: 'fixed', fixedColWidth: 100, fixedRowHeight: 100, minCols: 2, maxCols: 2, minRows: 2, maxRows: 2 };
+    dashboard = signal<GridsterItemConfig[]>([]);
+  }
+
+  async function show(fixture: ComponentFixture<Layouts>, items: number[][]): Promise<string[]> {
+    fixture.componentInstance.dashboard.set(items.map(([id, x, y, cols = 1]) => ({ id, x, y, cols, rows: 1 })));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture.debugElement
+      .queryAll(By.directive(GridsterItem))
+      .map(d => d.componentInstance as GridsterItem)
+      .map(c => `${c.item().id}:${c.$item().x},${c.$item().y}`)
+      .sort();
+  }
+
+  it('places new items in their places when an item they would overlap moves away in the same update (#702)', async () => {
+    await TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] }).compileComponents();
+    const fixture = TestBed.createComponent(Layouts);
+    const all = [
+      [1, 0, 0],
+      [2, 1, 0],
+      [3, 0, 1],
+      [4, 1, 1]
+    ];
+    await show(fixture, all);
+    // item 3 moves to the top left, and back to its place when the others come back
+    expect(await show(fixture, [[3, 0, 0]])).toEqual(['3:0,0']);
+    expect(await show(fixture, all)).toEqual(['1:0,0', '2:1,0', '3:0,1', '4:1,1']);
+  });
+
+  it('puts every new item on its place when another new item first took it around an old position', async () => {
+    await TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] }).compileComponents();
+    const fixture = TestBed.createComponent(Layouts);
+    await show(fixture, [
+      [5, 0, 0],
+      [6, 1, 0]
+    ]);
+    expect(
+      await show(fixture, [
+        [1, 0, 0],
+        [5, 1, 1],
+        [2, 1, 0],
+        [6, 0, 1]
+      ])
+    ).toEqual(['1:0,0', '2:1,0', '5:1,1', '6:0,1']);
+  });
+
+  it('places a new item that had no room when other items make room in the same update', async () => {
+    await TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] }).compileComponents();
+    const fixture = TestBed.createComponent(Layouts);
+    await show(fixture, [
+      [1, 0, 0, 2],
+      [2, 0, 1, 2]
+    ]);
+    // the place it asks for stays taken, but item 1 leaves room next to it
+    expect(
+      await show(fixture, [
+        [3, 1, 0],
+        [1, 1, 0],
+        [2, 0, 1, 2]
+      ])
+    ).toEqual(['1:1,0', '2:0,1', '3:0,0']);
+  });
+
+  it('places a new item with no position when the same update makes room, even when conflicts are not moved', async () => {
+    await TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] }).compileComponents();
+    const fixture = TestBed.createComponent(Layouts);
+    fixture.componentInstance.options = { ...fixture.componentInstance.options, disableAutoPositionOnConflict: true, disableWarnings: true };
+    await show(fixture, [
+      [1, 0, 0, 2],
+      [2, 0, 1, 2]
+    ]);
+    expect(
+      await show(fixture, [
+        [3, -1, -1],
+        [1, 0, 0],
+        [2, 0, 1, 2]
+      ])
+    ).toEqual(['1:0,0', '2:0,1', '3:1,0']);
+  });
+
+  it('tells the app of a new place once the grid holds all its items again', async () => {
+    await TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] }).compileComponents();
+    const fixture = TestBed.createComponent(Layouts);
+    const sizes: number[] = [];
+    let grid: Gridster | undefined;
+    fixture.componentInstance.options = {
+      ...fixture.componentInstance.options,
+      initCallback: g => (grid = g),
+      // the moves of the recheck: items 1 and 2 back on the places they asked for
+      itemChangeCallback: item => {
+        if ((item.id === 1 && item.x === 0 && item.y === 0) || (item.id === 2 && item.x === 1 && item.y === 0)) {
+          sizes.push(grid!.grid.length);
+        }
+      }
+    };
+    await show(fixture, [
+      [5, 0, 0],
+      [6, 1, 0]
+    ]);
+    sizes.length = 0;
+    await show(fixture, [
+      [1, 0, 0],
+      [5, 1, 1],
+      [2, 1, 0],
+      [6, 0, 1]
+    ]);
+    expect(sizes).toEqual([4, 4]);
+  });
+
+  it('gives a place two new items ask for to the first one', async () => {
+    await TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] }).compileComponents();
+    const fixture = TestBed.createComponent(Layouts);
+    expect(
+      await show(fixture, [
+        [1, 1, 1],
+        [2, 1, 1]
+      ])
+    ).toEqual(['1:1,1', '2:0,0']);
   });
 });
