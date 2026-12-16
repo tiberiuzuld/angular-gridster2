@@ -242,6 +242,20 @@ describe('GridsterEmptyCell', () => {
     });
   });
 
+  describe('tap on an empty cell', () => {
+    it('cancels the touchend of a tap, so no click follows to call the callback again', () => {
+      const s = setup();
+      const point = { clientX: 2 * COL + COL / 2, clientY: ROW / 2 };
+      const tap = Object.assign(new Event('touchend', { cancelable: true }), { touches: [], changedTouches: [point] });
+      Object.defineProperty(tap, 'target', { value: s.el });
+      Object.defineProperty(tap, 'currentTarget', { value: s.el });
+      s.emptyCell.emptyCellClickCb(tap as unknown as MouseEvent);
+      expect(s.callbacks.emptyCellClickCallback).toHaveBeenCalledTimes(1);
+      expect(s.callbacks.emptyCellClickCallback.mock.calls[0][1]).toMatchObject({ x: 2, y: 0 });
+      expect(tap.defaultPrevented).toBe(true);
+    });
+  });
+
   describe('default item bigger than a cell (#912)', () => {
     const defaults = { defaultItemCols: 6, defaultItemRows: 3 };
 
