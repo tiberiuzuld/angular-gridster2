@@ -137,8 +137,9 @@ export class GridsterPush {
     const start = this.pushedItemsOrder.length;
     this.activePushes.add(gridsterItem);
     for (const itemCollision of conflicts) {
-      // The dragged item and its active push chain already occupy their target cells.
-      if (this.activePushes.has(itemCollision) || !itemCollision.canBeDragged()) {
+      // The dragged item and its active push chain already occupy their target cells. An item that cannot
+      // be dragged on its own stays in place; a grid that turns dragging off still pushes on resize (#507)
+      if (this.activePushes.has(itemCollision) || itemCollision.$item().dragEnabled === false) {
         makePush = false;
         break;
       }

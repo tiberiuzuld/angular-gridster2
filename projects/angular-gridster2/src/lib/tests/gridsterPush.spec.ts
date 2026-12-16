@@ -75,6 +75,41 @@ function drag(items: GridsterItemConfig[], index: number, path: [number, number]
 }
 
 describe('GridsterPush', () => {
+  describe('items that cannot be dragged', () => {
+    /** grows the first item one row and pushes the items under it, as on a resize */
+    function grow(items: GridsterItemConfig[], options: GridsterConfig): boolean {
+      const fixture = TestBed.createComponent(PushGrid);
+      fixture.componentInstance.items = items;
+      Object.assign(fixture.componentInstance.options, options);
+      fixture.detectChanges();
+      const grid: Gridster = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
+      const first = grid.grid[0];
+      const push = new GridsterPush(first);
+      first.$item().rows += 1;
+      const pushed = push.pushItems(push.fromNorth);
+      if (pushed) {
+        push.setPushedItems();
+      } else {
+        first.$item().rows -= 1;
+        push.restoreItems();
+      }
+      push.destroy();
+      return pushed;
+    }
+
+    it('are pushed when the grid turns dragging off (#507)', () => {
+      const items = [tile(0, 0), tile(0, 1)];
+      expect(grow(items, { draggable: { enabled: false } })).toBe(true);
+      expect(items[1].y).toBe(2);
+    });
+
+    it('stay in place when their own dragging is off', () => {
+      const items = [tile(0, 0), { ...tile(0, 1), dragEnabled: false }];
+      expect(grow(items, {})).toBe(false);
+      expect(items[1].y).toBe(1);
+    });
+  });
+
   describe('keeps the order of the items it pushes (#818)', () => {
     const four: GridsterConfig = { minRows: 4, maxRows: 4 };
 

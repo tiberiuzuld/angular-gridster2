@@ -86,3 +86,25 @@ test('resizing over a column of items keeps their order (#818)', async ({ page }
   );
   check('no overlap', !overlaps(list).length, overlaps(list));
 });
+
+test('#507: a resize pushes items in a grid that turns dragging off', async ({ page }) => {
+  await setup(page, fixedGrid({ draggable: { enabled: false } }), [
+    { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+    { id: 2, x: 1, y: 0, cols: 1, rows: 1 },
+    { id: 3, x: 0, y: 1, cols: 1, rows: 1 }
+  ]);
+  const it = await item(page, 1);
+  await page.mouse.move(it.rect.right - 3, it.rect.bottom - 3);
+  await page.mouse.down();
+  await page.mouse.move(it.rect.right + 110, it.rect.bottom + 110, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const after = await items(page);
+  const a = after.find(i => i.id === 1)!;
+  check('the item grows into the others', a.cols === 2 && a.rows === 2, a);
+  check(
+    'the others are pushed, with no overlap',
+    !overlaps(after).length,
+    after.map(i => [i.id, i.x, i.y, i.cols, i.rows])
+  );
+});
