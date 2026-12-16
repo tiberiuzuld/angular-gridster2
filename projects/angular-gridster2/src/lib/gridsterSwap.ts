@@ -38,9 +38,9 @@ export class GridsterSwap {
         $item.x = x;
         $item.y = y;
       } else {
+        // the dragged item stays where the pointer put it: it was moved back to its start, and a drop right
+        // after passing over an item put it there instead of on the free cell under the pointer
         this.swapedItem.setSize();
-        this.gridsterItem.$item().x = this.gridsterItem.item().x || 0;
-        this.gridsterItem.$item().y = this.gridsterItem.item().y || 0;
         this.swapedItem = undefined;
       }
     }
@@ -90,18 +90,33 @@ export class GridsterSwap {
       collide$item.y = item.y - diffY;
       $item.x = gridsterItemCollide.item().x + diffX;
       $item.y = gridsterItemCollide.item().y + diffY;
+      const differentSize = collide$item.cols !== $item.cols || collide$item.rows !== $item.rows;
+      // the dragged item covers the first cell of the item it lands on, not only an edge of it
+      const coversOrigin =
+        copyX <= copyCollisionX && copyCollisionX < copyX + $item.cols && copyY <= copyCollisionY && copyCollisionY < copyY + $item.rows;
       if (this.gridster.checkCollision(collide$item) || this.gridster.checkCollision($item)) {
         $item.x = copyX;
         $item.y = copyY;
         collide$item.x = copyCollisionX;
         collide$item.y = copyCollisionY;
-      } else {
-        gridsterItemCollide.setSize();
-        this.swapedItem = gridsterItemCollide;
-        if (this.gridster.$options().swapWhileDragging) {
-          this.gridsterItem.checkItemChanges(this.gridsterItem.$item(), this.gridsterItem.item());
-          this.setSwapItem();
+        // items of different sizes rarely fit that way: the item it lands on takes the dragged item's place,
+        // and the dragged item stays where it is, as soon as both fit (#882)
+        if (!differentSize || !coversOrigin) {
+          return;
         }
+        collide$item.x = item.x;
+        collide$item.y = item.y;
+        if (this.gridster.checkCollision(collide$item) || this.gridster.checkCollision($item)) {
+          collide$item.x = copyCollisionX;
+          collide$item.y = copyCollisionY;
+          return;
+        }
+      }
+      gridsterItemCollide.setSize();
+      this.swapedItem = gridsterItemCollide;
+      if (this.gridster.$options().swapWhileDragging) {
+        this.gridsterItem.checkItemChanges(this.gridsterItem.$item(), this.gridsterItem.item());
+        this.setSwapItem();
       }
     }
   }
