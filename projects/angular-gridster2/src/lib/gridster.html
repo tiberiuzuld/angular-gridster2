@@ -1,9 +1,12 @@
 <div class="gridster-spacer" [ngStyle]="gridRenderer.getSpacerStyle()"></div>
-@for (_ of gridColumns; track i; let i = $index) {
-  <div class="gridster-column" [ngStyle]="gridRenderer.getGridColumnStyle(i)"></div>
-}
-@for (_ of gridRows; track i; let i = $index) {
-  <div class="gridster-row" [ngStyle]="gridRenderer.getGridRowStyle(i)"></div>
+<!-- a grid that never shows its lines does not render them: small cells make many elements (#483) -->
+@if ($options().displayGrid !== 'none') {
+  @for (_ of gridColumns; track i; let i = $index) {
+    <div class="gridster-column" [ngStyle]="gridRenderer.getGridColumnStyle(i)"></div>
+  }
+  @for (_ of gridRows; track i; let i = $index) {
+    <div class="gridster-row" [ngStyle]="gridRenderer.getGridRowStyle(i)"></div>
+  }
 }
 <ng-content />
 

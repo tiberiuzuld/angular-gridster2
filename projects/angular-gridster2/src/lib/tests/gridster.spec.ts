@@ -165,6 +165,20 @@ describe('gridster component', () => {
     expect(onResize).not.toHaveBeenCalled();
   });
 
+  it('does not render grid lines for a grid that never shows them (#483)', async () => {
+    const lines = async (displayGrid: string): Promise<number> => {
+      fixture.componentRef.setInput('options', { gridType: 'fixed', fixedColWidth: 10, fixedRowHeight: 10, minCols: 3, minRows: 2, displayGrid });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      gridsterComponent.api.calculateLayout();
+      fixture.detectChanges();
+      return (gridsterComponent.el as HTMLElement).querySelectorAll('.gridster-column, .gridster-row').length;
+    };
+    expect(await lines('always')).toBeGreaterThan(0);
+    expect(await lines('none')).toBe(0);
+    expect(await lines('onDrag&Resize')).toBeGreaterThan(0);
+  });
+
   it('does not draw grid lines past maxCols and maxRows', async () => {
     const el = gridsterComponent.el as HTMLElement;
     for (const property of ['offsetWidth', 'clientWidth', 'offsetHeight', 'clientHeight']) {
