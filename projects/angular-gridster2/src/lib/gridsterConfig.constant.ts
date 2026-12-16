@@ -45,6 +45,7 @@ export const GridsterConfigService: GridsterConfig = {
   useTransformPositioning: true, // toggle between transform or top/left positioning of items
   scrollSensitivity: 10, // margin of the dashboard where to start scrolling
   scrollSpeed: 20, // how much to scroll each mouse move when in the scrollSensitivity zone
+  scrollContainers: false, // while dragging or resizing at an edge of the page or of a scrolling container of the grid, scroll it too: where the grid cannot scroll further
   initCallback: undefined, // callback to call when the grid is initialized, before its first layout: cell sizes are not known yet. Arguments: gridsterComponent, gridsterApi
   destroyCallback: undefined, // callback to call after grid has destroyed. Arguments: gridsterComponent
   gridSizeChangedCallback: undefined, // callback to call after grid has changed size. Arguments: gridsterComponent

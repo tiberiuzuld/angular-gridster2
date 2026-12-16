@@ -107,6 +107,8 @@ export type GridsterConfig = {
   useTransformPositioning?: boolean;
   scrollSensitivity?: number;
   scrollSpeed?: number;
+  /** while dragging or resizing at an edge, also scroll the page and the scrolling containers of the grid */
+  scrollContainers?: boolean;
   initCallback?: (gridster: Gridster, gridsterApi: GridsterApi) => void;
   destroyCallback?: (gridster: Gridster) => void;
   gridSizeChangedCallback?: (gridster: Gridster) => void;

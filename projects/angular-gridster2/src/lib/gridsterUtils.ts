@@ -126,17 +126,58 @@ export class GridsterUtils {
     };
   }
 
-  /** listens to every scroll in the document, of any element: scroll events do not bubble */
-  /** calls back when the grid element, a container of it or the page scrolls: not other elements */
+  /**
+   * Calls back when the grid element, a container of it or the page scrolls: not other elements. Scroll
+   * events do not bubble, and do not leave a shadow root: listen in the document and in every shadow root
+   * the containers of the grid are in.
+   */
   static listenToScroll(el: Element, callback: () => void): () => void {
     const listener = (e: Event): void => {
       const target = e.target;
-      if (target === document || target === window || (target instanceof Node && target.contains(el))) {
+      if (target === document || target === window || (target instanceof Element && GridsterUtils.containsFlat(target, el))) {
         callback();
       }
     };
-    document.addEventListener('scroll', listener, { capture: true, passive: true });
-    return () => document.removeEventListener('scroll', listener, { capture: true });
+    const roots = new Set<Document | ShadowRoot>([document]);
+    for (let n: Element | null = el instanceof Element ? el : null; n; n = GridsterUtils.flatParent(n)) {
+      const root = n.getRootNode();
+      if (root instanceof ShadowRoot) {
+        roots.add(root);
+      }
+    }
+    for (const root of roots) {
+      root.addEventListener('scroll', listener, { capture: true, passive: true });
+    }
+    return () => {
+      for (const root of roots) {
+        root.removeEventListener('scroll', listener, { capture: true });
+      }
+    };
+  }
+
+  /**
+   * The parent of an element as it is rendered: the slot it is assigned to, the host of a shadow root, or its
+   * parent element.
+   */
+  static flatParent(el: Element): Element | null {
+    if (el.assignedSlot) {
+      return el.assignedSlot;
+    }
+    if (el.parentElement) {
+      return el.parentElement;
+    }
+    const root = el.getRootNode();
+    return root instanceof ShadowRoot ? root.host : null;
+  }
+
+  /** whether container contains el as rendered, across slots and shadow roots: see flatParent() */
+  static containsFlat(container: Element, el: Element): boolean {
+    for (let n: Element | null = el; n; n = GridsterUtils.flatParent(n)) {
+      if (n === container) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** the axes along which the grid scrolls, and so can grow under a moving item */

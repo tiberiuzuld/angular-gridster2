@@ -33,6 +33,7 @@ export class Drag {
     displayGrid: DisplayGrid.Always,
     pushItems: true,
     swap: false,
+    scrollContainers: true,
     draggable: {
       delayStart: 0,
       enabled: true,

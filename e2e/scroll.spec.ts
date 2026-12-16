@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { Page, test } from '@playwright/test';
 import { check, fixedGrid, grid, item, press, setup } from './helpers';
 
 test('auto-scroll while dragging reaches the very top again (#1028)', async ({ page }) => {
@@ -179,6 +179,103 @@ test('an item held near the edge of a grid that sets its own size does not fly a
       {
         held: held.rect,
         later: later.rect
+      }
+    );
+  }
+});
+
+/** the scroll offsets of the demo's section, which scrolls the page's content, and of the page */
+type Scrolls = Awaited<ReturnType<typeof scrolls>>;
+const scrolls = (page: Page) =>
+  page.evaluate(() => {
+    const section = document.querySelector('gridster')!.closest('app-root > :not(mat-nav-list)') as HTMLElement;
+    const r = section.getBoundingClientRect();
+    return { section: section.scrollTop, page: document.scrollingElement!.scrollTop, bottom: r.bottom, viewport: window.innerHeight };
+  });
+
+// #498, #495, #756: a grid that does not scroll itself, in a container or a page that does
+test('dragging or resizing at the edge of the page or of a container of the grid scrolls it', async ({ page }) => {
+  const prepare = async (where: 'container' | 'page' | 'fixed' | 'off') => {
+    await setup(
+      page,
+      fixedGrid({
+        gridType: 'verticalFixed',
+        setGridSize: true,
+        minRows: 20,
+        maxRows: 20,
+        displayGrid: 'none',
+        scrollContainers: where !== 'off'
+      }),
+      [
+        { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+        { id: 2, x: 3, y: 19, cols: 1, rows: 1 }
+      ]
+    );
+    if (where === 'page') {
+      // the page scrolls instead of the demo's section, smoothly when a script scrolls it
+      await page.addStyleTag({
+        content:
+          'html { scroll-behavior: smooth } html, body, app-root { height: auto !important; overflow: visible !important } app-root > * { overflow: visible !important }'
+      });
+      await page.waitForTimeout(300);
+    }
+    if (where === 'fixed') {
+      // the grid is in a fixed panel over a long page: scrolling the page does not move it
+      await page.addStyleTag({
+        content:
+          'body { height: 5000px !important; overflow: visible !important } html { overflow: auto !important } app-root { position: fixed !important; inset: 0 } app-root > * { overflow: hidden !important }'
+      });
+      await page.waitForTimeout(300);
+    }
+    const before = await scrolls(page);
+    return { before, edge: Math.min(before.bottom, before.viewport) - 4 };
+  };
+  const scrolledBy = (where: string, a: Scrolls, b: Scrolls) => (where === 'page' ? b.page - a.page : b.section - a.section);
+
+  for (const where of ['container', 'page', 'fixed', 'off'] as const) {
+    const { before, edge } = await prepare(where);
+    const p = await press(page, 1);
+    await page.mouse.move(p.x + 5, edge, { steps: 15 });
+    await page.waitForTimeout(1500);
+    const held = await scrolls(page);
+    const dragged = await item(page, 1);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    if (where === 'fixed') {
+      // the page could scroll: the grid in its fixed panel stops it
+      const pageScrolls = await page.evaluate(() => document.scrollingElement!.scrollHeight > document.scrollingElement!.clientHeight + 1000);
+      check('fixed: the page behind the panel is long', pageScrolls, pageScrolls);
+    }
+    if (where === 'off' || where === 'fixed') {
+      check(`${where}: nothing scrolls`, held.section === before.section && held.page === before.page, { before, held });
+      continue;
+    }
+    check(`${where}: a drag held at the bottom edge scrolls`, scrolledBy(where, before, held) > 300, { before, held });
+    // the item stays under the pointer: the scroll moved it down the grid
+    check(`${where}: the dragged item follows the pointer`, dragged.rect.top <= edge && dragged.rect.bottom + 110 >= edge && dragged.y > 3, {
+      edge,
+      rect: dragged.rect,
+      y: dragged.y
+    });
+
+    // a resize from the bottom right corner to the bottom edge
+    const again = await prepare(where);
+    const it = await item(page, 1);
+    await page.mouse.move(it.rect.right - 3, it.rect.bottom - 3);
+    await page.mouse.down();
+    await page.mouse.move(it.rect.right - 3, again.edge, { steps: 15 });
+    await page.waitForTimeout(1000);
+    const resizing = await scrolls(page);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    const resized = await item(page, 1);
+    check(
+      `${where}: a resize held at the bottom edge scrolls and grows the item`,
+      scrolledBy(where, again.before, resizing) > 200 && resized.rows > 10,
+      {
+        rows: resized.rows,
+        before: again.before,
+        resizing
       }
     );
   }

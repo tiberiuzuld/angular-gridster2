@@ -1,4 +1,4 @@
-import { cancelScroll, pushedPointer, scroll } from '../gridsterScroll';
+import { cancelScroll, pushedPointer, scroll, updateScrollPush } from '../gridsterScroll';
 
 describe('gridsterScroll', () => {
   let frames: ((timestamp: number) => void)[];
@@ -315,6 +315,659 @@ describe('gridsterScroll', () => {
       // the page scrolls the grid down
       bottom = 700;
       expect(pushedPointer({ clientX: 50, clientY: 495 })).toEqual({ clientX: 50, clientY: 495 });
+    });
+  });
+  // #498, #495, #756: the page and the scrolling containers of the grid
+  describe('scrolling the containers of the grid', () => {
+    interface Box {
+      top: number;
+      left: number;
+      width: number;
+      height: number;
+    }
+
+    /** an element with a layout: jsdom has none. scrollTop and scrollLeft stay inside the content */
+    function layout(el: HTMLElement, box: Box, content: { width: number; height: number }, scroll = { top: 0, left: 0 }): HTMLElement {
+      let top = scroll.top;
+      let left = scroll.left;
+      const maxTop = Math.max(content.height - box.height, 0);
+      const maxLeft = Math.max(content.width - box.width, 0);
+      Object.defineProperties(el, {
+        offsetWidth: { value: box.width, configurable: true },
+        offsetHeight: { value: box.height, configurable: true },
+        clientWidth: { value: box.width, configurable: true },
+        clientHeight: { value: box.height, configurable: true },
+        clientTop: { value: 0, configurable: true },
+        clientLeft: { value: 0, configurable: true },
+        scrollWidth: { value: content.width, configurable: true },
+        scrollHeight: { value: content.height, configurable: true },
+        scrollTop: { get: () => top, set: (v: number) => (top = Math.min(Math.max(v, 0), maxTop)), configurable: true },
+        scrollLeft: { get: () => left, set: (v: number) => (left = Math.min(Math.max(v, 0), maxLeft)), configurable: true }
+      });
+      // like a browser: the element moves on screen when the containers it is placed in scroll, not those
+      // outside a fixed element
+      el.getBoundingClientRect = () => {
+        let top = box.top;
+        let left = box.left;
+        for (let n: Element | null = el; n && getComputedStyle(n).position !== 'fixed';) {
+          const parent: Element | null = n.assignedSlot ?? n.parentElement ?? ((n.getRootNode() as ShadowRoot).host || null);
+          if (parent && Object.getOwnPropertyDescriptor(parent, 'scrollTop')) {
+            top -= parent.scrollTop;
+            left -= parent.scrollLeft;
+          }
+          n = parent;
+        }
+        return { top, left, bottom: top + box.height, right: left + box.width, width: box.width, height: box.height } as DOMRect;
+      };
+      return el;
+    }
+
+    let root: HTMLElement;
+    let container: HTMLElement;
+
+    /**
+     * a grid in a container that scrolls vertically, 300px high from 100px down the page, with 2000px of
+     * content. The grid is 1000px high and does not scroll, unless gridScroll gives it a height and content
+     */
+    function setupGrid(options: Record<string, unknown> = {}, gridScroll: { height: number; content: number } | null = null) {
+      root = document.createElement('div');
+      root.style.overflowY = 'auto';
+      container = document.createElement('div');
+      container.style.overflowY = 'auto';
+      const el = document.createElement('div');
+      root.appendChild(container);
+      container.appendChild(el);
+      document.body.appendChild(root);
+      // a window of 1000 by 1000 pixels, whose page does not scroll
+      layout(document.documentElement, { top: 0, left: 0, width: 1000, height: 1000 }, { width: 1000, height: 1000 });
+      layout(root, { top: 0, left: 0, width: 500, height: 600 }, { width: 500, height: 600 });
+      layout(container, { top: 100, left: 0, width: 500, height: 300 }, { width: 500, height: 2000 });
+      if (gridScroll) {
+        // like the grid's own style for a grid that scrolls vertically
+        el.style.overflowY = 'auto';
+        el.style.overflowX = 'hidden';
+        layout(el, { top: 100, left: 0, width: 500, height: gridScroll.height }, { width: 500, height: gridScroll.content });
+      } else {
+        layout(el, { top: 100, left: 0, width: 500, height: 1000 }, { width: 500, height: 1000 });
+      }
+      const $options = {
+        scrollSensitivity: 10,
+        scrollSpeed: 20,
+        gridType: 'verticalFixed',
+        setGridSize: !gridScroll,
+        disableScrollVertical: false,
+        disableScrollHorizontal: true,
+        dirType: 'ltr',
+        maxRows: 10,
+        margin: 0,
+        scrollContainers: true,
+        ...options
+      };
+      return { $options: () => $options, curRowHeight: 100, curColWidth: 100, rows: 10, columns: 5, el };
+    }
+
+    /** a move of the pointer during a drag, with the item at top within the grid */
+    function move(gridster: ReturnType<typeof setupGrid>, clientY: number, top = 100, resize?: Record<string, boolean>) {
+      const event = { clientX: 50, clientY } as MouseEvent;
+      updateScrollPush(gridster as never, event);
+      scroll(gridster as never, 0, top, 100, 100, event, { clientX: 50, clientY: clientY - 1 }, vi.fn(), !!resize, resize as never);
+    }
+
+    /** runs the frames queued until now, all at the same time */
+    function runFrames(timestamp: number): void {
+      for (const frame of frames.splice(0)) {
+        frame(timestamp);
+      }
+    }
+
+    afterEach(() => {
+      root.remove();
+      unlayout(document.documentElement);
+    });
+
+    it('scrolls a container while the pointer is held at its edge, until its end', () => {
+      const gridster = setupGrid();
+      move(gridster, 395);
+      for (let i = 0; i < 100 && frames.length; i++) {
+        runFrames(i * 40);
+      }
+      expect(container.scrollTop).toBe(1700);
+      // stopped at the end: the next move starts it again if it can
+      expect(frames).toHaveLength(0);
+    });
+
+    it('scrolls up at the top edge, and stops when the pointer leaves the edge', () => {
+      const gridster = setupGrid();
+      container.scrollTop = 500;
+      move(gridster, 105);
+      runFrames(0);
+      runFrames(40);
+      runFrames(80);
+      expect(container.scrollTop).toBe(460);
+      move(gridster, 200);
+      runFrames(120);
+      expect(container.scrollTop).toBe(460);
+      expect(frames).toHaveLength(0);
+    });
+
+    it('scrolls a container further out when the inner one is at its end', () => {
+      const gridster = setupGrid();
+      layout(root, { top: 0, left: 0, width: 500, height: 400 }, { width: 500, height: 900 });
+      container.scrollTop = 1700;
+      move(gridster, 395);
+      runFrames(0);
+      runFrames(40);
+      expect(container.scrollTop).toBe(1700);
+      expect(root.scrollTop).toBe(20);
+    });
+
+    it('lets the grid scroll first, and scrolls the container where the grid cannot scroll further', () => {
+      // a grid 300px high showing 1010px of content: it scrolls 110px
+      const gridster = setupGrid({ maxRows: 4, margin: 10 }, { height: 300, content: 1010 });
+      move(gridster, 395, 280);
+      runFrames(0);
+      runFrames(40);
+      expect(gridster.el.scrollTop).toBe(20);
+      expect(container.scrollTop).toBe(0);
+      for (let i = 2; i < 12; i++) {
+        runFrames(i * 40);
+      }
+      expect(gridster.el.scrollTop).toBe(110);
+      expect(container.scrollTop).toBeGreaterThan(0);
+    });
+
+    it('does not scroll the containers without scrollContainers', () => {
+      const gridster = setupGrid({ scrollContainers: false });
+      move(gridster, 395);
+      for (let i = 0; i < 5 && frames.length; i++) {
+        runFrames(i * 40);
+      }
+      expect(container.scrollTop).toBe(0);
+    });
+
+    it('does not scroll the containers along an axis whose scroll is disabled', () => {
+      const gridster = setupGrid({ disableScrollVertical: true });
+      move(gridster, 395);
+      for (let i = 0; i < 5 && frames.length; i++) {
+        runFrames(i * 40);
+      }
+      expect(container.scrollTop).toBe(0);
+    });
+
+    it('scrolls a container only in a direction the resize goes', () => {
+      const gridster = setupGrid();
+      move(gridster, 395, 100, { north: true, south: false, east: false, west: false });
+      for (let i = 0; i < 5 && frames.length; i++) {
+        runFrames(i * 40);
+      }
+      expect(container.scrollTop).toBe(0);
+
+      cancelScroll();
+      move(gridster, 395, 100, { north: false, south: true, east: false, west: false });
+      runFrames(0);
+      runFrames(40);
+      expect(container.scrollTop).toBe(20);
+    });
+
+    /** removes the layout given by layout() */
+    function unlayout(el: HTMLElement): void {
+      for (const key of [
+        'offsetWidth',
+        'offsetHeight',
+        'clientWidth',
+        'clientHeight',
+        'clientTop',
+        'clientLeft',
+        'scrollWidth',
+        'scrollHeight',
+        'scrollTop',
+        'scrollLeft',
+        'getBoundingClientRect'
+      ]) {
+        delete (el as unknown as Record<string, unknown>)[key];
+      }
+      el.removeAttribute('style');
+    }
+
+    describe('the page', () => {
+      const html = document.documentElement;
+
+      /** a page 800px high, with 3000px of content: the pointer at its bottom edge */
+      function setupPage(options: Record<string, unknown> = {}) {
+        const gridster = setupGrid(options);
+        // jsdom has no scrollingElement
+        Object.defineProperty(document, 'scrollingElement', { value: html, configurable: true });
+        layout(html, { top: 0, left: 0, width: 500, height: 800 }, { width: 500, height: 3000 });
+        return gridster;
+      }
+
+      afterEach(() => {
+        delete (document as unknown as Record<string, unknown>)['scrollingElement'];
+        unlayout(html);
+        unlayout(document.body);
+      });
+
+      it('scrolls the page at the bottom edge of the viewport', () => {
+        const gridster = setupPage();
+        move(gridster, 795);
+        runFrames(0);
+        runFrames(40);
+        expect(html.scrollTop).toBe(20);
+      });
+
+      it('scrolls the page while the pointer is past the bottom of the window', () => {
+        const gridster = setupPage();
+        move(gridster, 850);
+        runFrames(0);
+        runFrames(40);
+        expect(html.scrollTop).toBe(20);
+      });
+
+      it('scrolls a page that asks for smooth scrolling at once, step by step', () => {
+        const gridster = setupPage();
+        html.style.scrollBehavior = 'smooth';
+        const scrollTo = vi.fn((options: ScrollToOptions) => (html.scrollTop = options.top!));
+        Object.defineProperty(html, 'scrollTo', { value: scrollTo, configurable: true });
+        try {
+          move(gridster, 795);
+          runFrames(0);
+          runFrames(40);
+          runFrames(80);
+          expect(html.scrollTop).toBe(40);
+          expect(scrollTo.mock.calls.map(([options]) => options)).toEqual([
+            { top: 20, behavior: 'instant' },
+            { top: 40, behavior: 'instant' }
+          ]);
+        } finally {
+          delete (html as unknown as Record<string, unknown>)['scrollTo'];
+        }
+      });
+
+      it('does not scroll a page whose overflow is hidden, on html or on body', () => {
+        for (const locked of [html, document.body]) {
+          const gridster = setupPage();
+          locked.style.overflowY = 'hidden';
+          move(gridster, 795);
+          for (let i = 0; i < 5 && frames.length; i++) {
+            runFrames(i * 40);
+          }
+          expect(html.scrollTop).toBe(0);
+          cancelScroll();
+          root.remove();
+          locked.style.overflowY = '';
+        }
+      });
+
+      it('scrolls a body that scrolls itself, inside an html that does not', () => {
+        const gridster = setupPage();
+        layout(html, { top: 0, left: 0, width: 500, height: 800 }, { width: 500, height: 800 });
+        html.style.overflow = 'hidden';
+        document.body.style.overflowY = 'auto';
+        layout(document.body, { top: 0, left: 0, width: 500, height: 800 }, { width: 500, height: 3000 });
+        move(gridster, 795);
+        runFrames(0);
+        runFrames(40);
+        expect(document.body.scrollTop).toBe(20);
+      });
+
+      it('scrolls neither the page nor the containers outside a fixed container of the grid', () => {
+        const gridster = setupPage();
+        // the container is fixed, at its end, and its bottom edge is at the bottom of the viewport
+        container.style.position = 'fixed';
+        layout(container, { top: 500, left: 0, width: 500, height: 300 }, { width: 500, height: 2000 }, { top: 1700, left: 0 });
+        layout(root, { top: 0, left: 0, width: 500, height: 800 }, { width: 500, height: 1600 });
+        move(gridster, 795);
+        for (let i = 0; i < 5 && frames.length; i++) {
+          runFrames(i * 40);
+        }
+        expect(root.scrollTop).toBe(0);
+        expect(html.scrollTop).toBe(0);
+      });
+    });
+
+    it('scrolls a container while the grid at its end starts its own scroll again on every move', () => {
+      // the grid does not scroll: its content is its height
+      const gridster = setupGrid({ maxRows: 4 }, { height: 300, content: 300 });
+      for (let i = 0; i < 6; i++) {
+        // the item at the bottom of the grid: the grid tries to scroll on each move
+        move(gridster, 394 + (i % 2), 280);
+        runFrames(i * 40);
+      }
+      expect(gridster.el.scrollTop).toBe(0);
+      expect(container.scrollTop).toBeGreaterThanOrEqual(60);
+    });
+
+    it('scrolls a container outside the shadow root the grid is in', () => {
+      const gridster = setupGrid();
+      const host = document.createElement('div');
+      container.appendChild(host);
+      host.attachShadow({ mode: 'open' }).appendChild(gridster.el);
+      move(gridster, 395);
+      runFrames(0);
+      runFrames(40);
+      expect(container.scrollTop).toBe(20);
+    });
+
+    it('scrolls the scroller of a component the grid is slotted into', () => {
+      const gridster = setupGrid();
+      // the container holds a component whose own scroller is in its shadow root, around a slot
+      const host = document.createElement('div');
+      container.style.overflowY = '';
+      container.appendChild(host);
+      const scroller = document.createElement('div');
+      scroller.style.overflowY = 'auto';
+      scroller.appendChild(document.createElement('slot'));
+      host.attachShadow({ mode: 'open' }).appendChild(scroller);
+      host.appendChild(gridster.el);
+      layout(scroller, { top: 100, left: 0, width: 500, height: 300 }, { width: 500, height: 2000 });
+      move(gridster, 395);
+      runFrames(0);
+      runFrames(40);
+      expect(scroller.scrollTop).toBe(20);
+    });
+
+    it('lets a grid that grows under the item at the end of its content go first', () => {
+      // the grid shows all its content, ending at the container's bottom edge, and can grow to 20 rows
+      const gridster = setupGrid({ maxRows: 20, margin: 10 }, { height: 300, content: 300 });
+      move(gridster, 395, 280);
+      runFrames(0);
+      runFrames(40);
+      runFrames(80);
+      expect(pushedPointer({ clientX: 50, clientY: 395 }).clientY).toBeGreaterThan(395);
+      expect(container.scrollTop).toBe(0);
+      // the push reaches its limit of one row ahead, and the grid did not grow: the container takes over
+      for (let i = 3; i < 12; i++) {
+        runFrames(i * 40);
+      }
+      expect(container.scrollTop).toBeGreaterThan(0);
+    });
+
+    it('scrolls the page at the bottom of the part of it that shows, when it is pinch-zoomed', () => {
+      const gridster = setupGrid();
+      const html = document.documentElement;
+      // the container ends above the pointer
+      layout(container, { top: 0, left: 0, width: 500, height: 300 }, { width: 500, height: 2000 });
+      Object.defineProperty(document, 'scrollingElement', { value: html, configurable: true });
+      Object.defineProperty(window, 'visualViewport', { value: { offsetTop: 0, offsetLeft: 0, width: 500, height: 400 }, configurable: true });
+      layout(html, { top: 0, left: 0, width: 500, height: 800 }, { width: 500, height: 3000 });
+      try {
+        move(gridster, 395);
+        runFrames(0);
+        runFrames(40);
+        expect(html.scrollTop).toBe(20);
+      } finally {
+        delete (document as unknown as Record<string, unknown>)['scrollingElement'];
+        delete (window as unknown as Record<string, unknown>)['visualViewport'];
+        unlayout(html);
+      }
+    });
+
+    it('scrolls a container while the pointer is on its horizontal scrollbar, past its bottom edge', () => {
+      const gridster = setupGrid();
+      // a 15px scrollbar at the bottom: the content shows down to 385px
+      Object.defineProperty(container, 'clientHeight', { value: 285, configurable: true });
+      move(gridster, 395);
+      runFrames(0);
+      runFrames(40);
+      expect(container.scrollTop).toBe(20);
+    });
+
+    it('does not scroll a container whose scroll does not move the grid, and scrolls the next one out', () => {
+      const gridster = setupGrid();
+      layout(root, { top: 0, left: 0, width: 500, height: 400 }, { width: 500, height: 900 });
+      // the grid stays where it is on screen when the container scrolls: sticky, or placed outside it
+      const scrollTop = Object.getOwnPropertyDescriptor(container, 'scrollTop')!;
+      let containerScroll = 0;
+      Object.defineProperty(container, 'scrollTop', {
+        get: () => containerScroll,
+        set: (v: number) => (containerScroll = Math.max(0, v)),
+        configurable: true
+      });
+      const rect = gridster.el.getBoundingClientRect;
+      gridster.el.getBoundingClientRect = () => {
+        const r = rect.call(gridster.el);
+        // undo the container's part
+        return { ...r, top: r.top + containerScroll, bottom: r.bottom + containerScroll } as DOMRect;
+      };
+      move(gridster, 395);
+      runFrames(0);
+      runFrames(40);
+      runFrames(80);
+      expect(containerScroll).toBe(0);
+      expect(root.scrollTop).toBe(40);
+      Object.defineProperty(container, 'scrollTop', scrollTop);
+    });
+
+    it('scrolls a container while an item that cannot move holds the grid at its end, and the pointer jitters', () => {
+      // the grid can grow to 20 rows, but the item does not move there: the push stops one row ahead
+      const gridster = setupGrid({ maxRows: 20, margin: 10 }, { height: 300, content: 300 });
+      for (let i = 0; i < 16; i++) {
+        move(gridster, 394 + (i % 2), 280);
+        runFrames(i * 40);
+      }
+      expect(gridster.rows).toBe(10);
+      // held back only while the push ran: 5 frames
+      expect(container.scrollTop).toBeGreaterThanOrEqual(160);
+    });
+
+    it('scrolls a container that ends at the bottom of the window while the pointer is past it', () => {
+      const gridster = setupGrid();
+      layout(root, { top: 0, left: 0, width: 500, height: 1000 }, { width: 500, height: 1000 });
+      layout(container, { top: 100, left: 0, width: 500, height: 900 }, { width: 500, height: 2000 });
+      move(gridster, 1050);
+      runFrames(0);
+      runFrames(40);
+      expect(container.scrollTop).toBe(20);
+    });
+
+    it('scrolls a container whose bottom is below the window at the bottom of the window', () => {
+      const gridster = setupGrid();
+      // under a 64px header, the container is as high as the window: its bottom 64px are below it
+      layout(root, { top: 0, left: 0, width: 500, height: 1000 }, { width: 500, height: 1064 });
+      root.style.overflowY = 'hidden';
+      layout(container, { top: 64, left: 0, width: 500, height: 1000 }, { width: 500, height: 2000 });
+      move(gridster, 995);
+      runFrames(0);
+      runFrames(40);
+      expect(container.scrollTop).toBe(20);
+    });
+
+    it('scrolls a container at the bottom of the container it shows in, which clips it', () => {
+      const gridster = setupGrid();
+      // the container is 900px high in an outer one of 600px that clips it: its bottom 400px are hidden
+      layout(container, { top: 100, left: 0, width: 500, height: 900 }, { width: 500, height: 2000 });
+      move(gridster, 595);
+      runFrames(0);
+      runFrames(40);
+      expect(container.scrollTop).toBe(20);
+    });
+
+    it('does not hand over to the grid along an axis where it hides its overflow', () => {
+      // the grid scrolls vertically, and its columns are wider than it: its horizontal overflow is hidden
+      const gridster = setupGrid({ disableScrollHorizontal: false, maxCols: 9 }, { height: 300, content: 1010 });
+      layout(gridster.el, { top: 100, left: 0, width: 500, height: 300 }, { width: 900, height: 1010 });
+      container.style.overflow = 'auto';
+      layout(container, { top: 100, left: 0, width: 500, height: 300 }, { width: 2000, height: 2000 });
+      const event = { clientX: 495, clientY: 250 } as MouseEvent;
+      updateScrollPush(gridster as never, event);
+      scroll(gridster as never, 0, 0, 100, 100, event, { clientX: 494, clientY: 250 }, vi.fn());
+      for (let i = 0; i < 3; i++) {
+        runFrames(i * 40);
+      }
+      expect(gridster.el.scrollLeft).toBe(0);
+      expect(container.scrollLeft).toBe(40);
+    });
+
+    it('turns the scroll snapping of a container off while it scrolls, until the drag ends', () => {
+      const gridster = setupGrid();
+      container.style.scrollSnapType = 'y mandatory';
+      move(gridster, 395);
+      runFrames(0);
+      runFrames(40);
+      expect(container.style.scrollSnapType).toBe('none');
+      expect(container.scrollTop).toBe(20);
+      cancelScroll();
+      expect(container.style.scrollSnapType).toBe('y mandatory');
+    });
+
+    it('does not scroll a container that ends above the pointer', () => {
+      const gridster = setupGrid();
+      move(gridster, 600);
+      for (let i = 0; i < 5 && frames.length; i++) {
+        runFrames(i * 40);
+      }
+      expect(container.scrollTop).toBe(0);
+    });
+
+    it('hands over to the grid when a container brings its edge to the pointer held still', () => {
+      // the grid is 300px high, from 300px down, and shows 1010px of content: its bottom is below the container's
+      const gridster = setupGrid({ maxRows: 10, margin: 10 }, { height: 300, content: 1010 });
+      layout(gridster.el, { top: 300, left: 0, width: 500, height: 300 }, { width: 500, height: 1010 });
+      // the item at the top of the grid, the pointer at the container's bottom edge
+      move(gridster, 395, 0);
+      for (let i = 0; i < 30; i++) {
+        runFrames(i * 40);
+      }
+      // the container scrolled the grid's bottom edge up to the pointer, then the grid scrolled itself
+      expect(container.scrollTop).toBeGreaterThanOrEqual(200);
+      expect(container.scrollTop).toBeLessThanOrEqual(220);
+      expect(gridster.el.scrollTop).toBeGreaterThan(100);
+    });
+
+    it('hands over to the grid with its own scroll limit, not one of an earlier drag', () => {
+      // an earlier drag in a grid that cannot scroll: 2 rows of 100px in 300px
+      const earlier = setupGrid({ maxRows: 2, margin: 10 }, { height: 300, content: 300 });
+      move(earlier, 395, 280);
+      for (let i = 0; i < 4; i++) {
+        runFrames(i * 40);
+      }
+      cancelScroll();
+      root.remove();
+      frames = [];
+
+      const gridster = setupGrid({ maxRows: 10, margin: 10 }, { height: 300, content: 1010 });
+      layout(gridster.el, { top: 300, left: 0, width: 500, height: 300 }, { width: 500, height: 1010 });
+      move(gridster, 395, 0);
+      for (let i = 0; i < 30; i++) {
+        runFrames(i * 40);
+      }
+      expect(gridster.el.scrollTop).toBeGreaterThan(100);
+    });
+
+    it('stops a container only along the axis whose scroll does not move the grid', () => {
+      const gridster = setupGrid({ disableScrollHorizontal: false });
+      container.style.overflow = 'auto';
+      layout(container, { top: 100, left: 0, width: 500, height: 300 }, { width: 2000, height: 2000 });
+      // the grid is sticky at the top of the container: it moves with its horizontal scroll only
+      const rect = gridster.el.getBoundingClientRect;
+      gridster.el.getBoundingClientRect = () => {
+        const r = rect.call(gridster.el);
+        return { ...r, top: r.top + container.scrollTop, bottom: r.bottom + container.scrollTop } as DOMRect;
+      };
+      // the pointer at the container's bottom right corner
+      const event = { clientX: 495, clientY: 395 } as MouseEvent;
+      updateScrollPush(gridster as never, event);
+      scroll(gridster as never, 0, 100, 100, 100, event, { clientX: 494, clientY: 394 }, vi.fn());
+      for (let i = 0; i < 4; i++) {
+        runFrames(i * 40);
+      }
+      expect(container.scrollTop).toBe(0);
+      expect(container.scrollLeft).toBe(60);
+    });
+
+    describe('the page, measured from the window', () => {
+      afterEach(() => {
+        delete (document as unknown as Record<string, unknown>)['scrollingElement'];
+        delete (document as unknown as Record<string, unknown>)['compatMode'];
+        document.documentElement.removeAttribute('dir');
+        unlayout(document.body);
+      });
+
+      for (const side of ['left', 'right'] as const) {
+        it(`scrolls a right-to-left page at its left edge, with the scrollbar on the ${side}`, () => {
+          const html = document.documentElement;
+          const gridster = setupGrid({ disableScrollHorizontal: false });
+          html.setAttribute('dir', 'rtl');
+          // a 24px scrollbar: the window is 1024px wide
+          layout(html, { top: 0, left: 0, width: 1000, height: 1000 }, { width: 3000, height: 1000 }, { top: 0, left: 100 });
+          Object.defineProperty(document, 'scrollingElement', { value: html, configurable: true });
+          // there is no element on the scrollbar
+          Object.defineProperty(document, 'elementFromPoint', {
+            value: (x: number) => ((side === 'left' ? x < 24 : x >= 1000) ? null : document.body),
+            configurable: true
+          });
+          try {
+            // the left edge of the content, which starts after a scrollbar on the left
+            const edge = side === 'left' ? 30 : 5;
+            const event = { clientX: edge, clientY: 700 } as MouseEvent;
+            updateScrollPush(gridster as never, event);
+            scroll(gridster as never, 0, 100, 100, 100, event, { clientX: edge + 1, clientY: 700 }, vi.fn());
+            runFrames(0);
+            runFrames(40);
+            expect(window.innerWidth).toBe(1024);
+            expect(html.scrollLeft).toBe(80);
+            cancelScroll();
+            // 20px from the right edge of the content does not scroll
+            const right = side === 'left' ? 1004 : 980;
+            const away = { clientX: right, clientY: 700 } as MouseEvent;
+            updateScrollPush(gridster as never, away);
+            scroll(gridster as never, 0, 100, 100, 100, away, { clientX: right - 1, clientY: 700 }, vi.fn());
+            for (let i = 0; i < 4 && frames.length; i++) {
+              runFrames(i * 40);
+            }
+            expect(html.scrollLeft).toBe(80);
+          } finally {
+            delete (document as unknown as Record<string, unknown>)['elementFromPoint'];
+          }
+        });
+      }
+
+      it('finds a scrollbar on the left of a right-to-left page from where html starts', () => {
+        const html = document.documentElement;
+        const gridster = setupGrid({ disableScrollHorizontal: false });
+        html.setAttribute('dir', 'rtl');
+        // html starts after a 24px scrollbar on the left
+        layout(html, { top: 0, left: 24, width: 1000, height: 1000 }, { width: 3000, height: 1000 }, { top: 0, left: 100 });
+        Object.defineProperty(document, 'scrollingElement', { value: html, configurable: true });
+        const event = { clientX: 30, clientY: 700 } as MouseEvent;
+        updateScrollPush(gridster as never, event);
+        scroll(gridster as never, 0, 100, 100, 100, event, { clientX: 31, clientY: 700 }, vi.fn());
+        runFrames(0);
+        runFrames(40);
+        expect(html.scrollLeft).toBe(80);
+      });
+
+      it('scrolls a page in quirks mode at the bottom of the window, not of its content', () => {
+        const gridster = setupGrid();
+        const body = document.body;
+        // in quirks mode body scrolls the page, and html is as high as the content
+        Object.defineProperty(document, 'compatMode', { value: 'BackCompat', configurable: true });
+        Object.defineProperty(document, 'scrollingElement', { value: body, configurable: true });
+        layout(document.documentElement, { top: 0, left: 0, width: 1000, height: 3000 }, { width: 1000, height: 3000 });
+        layout(body, { top: 0, left: 0, width: 1000, height: 768 }, { width: 1000, height: 3000 });
+        expect(window.innerHeight).toBe(768);
+        move(gridster, 765);
+        runFrames(0);
+        runFrames(40);
+        expect(body.scrollTop).toBe(20);
+      });
+    });
+
+    it('does not scroll the containers with a scrollSpeed of 0', () => {
+      const gridster = setupGrid({ scrollSpeed: 0 });
+      move(gridster, 395);
+      for (let i = 0; i < 5 && frames.length; i++) {
+        runFrames(i * 40);
+      }
+      expect(container.scrollTop).toBe(0);
+    });
+
+    it('stops when the drag ends', () => {
+      const gridster = setupGrid();
+      move(gridster, 395);
+      runFrames(0);
+      cancelScroll();
+      expect(window.cancelAnimationFrame).toHaveBeenCalled();
     });
   });
 });

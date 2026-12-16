@@ -238,3 +238,42 @@ describe('listenToScroll', () => {
     }
   });
 });
+
+describe('listenToScroll', () => {
+  let host: HTMLElement;
+  afterEach(() => host.remove());
+
+  it('sees a container of the grid scroll inside a shadow root, where scroll events do not leave', () => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    const scroller = document.createElement('div');
+    const grid = document.createElement('div');
+    const other = document.createElement('div');
+    host.attachShadow({ mode: 'open' }).append(scroller, other);
+    scroller.appendChild(grid);
+    const callback = vi.fn();
+    const stop = GridsterUtils.listenToScroll(grid, callback);
+    other.dispatchEvent(new Event('scroll'));
+    expect(callback).not.toHaveBeenCalled();
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(callback).toHaveBeenCalledTimes(1);
+    stop();
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  it('sees the scroller of a component the grid is slotted into', () => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    const scroller = document.createElement('div');
+    scroller.appendChild(document.createElement('slot'));
+    host.attachShadow({ mode: 'open' }).appendChild(scroller);
+    const grid = document.createElement('div');
+    host.appendChild(grid);
+    const callback = vi.fn();
+    const stop = GridsterUtils.listenToScroll(grid, callback);
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(callback).toHaveBeenCalledTimes(1);
+    stop();
+  });
+});
