@@ -44,12 +44,17 @@ export class GridsterEmptyCell {
   removeWindowTouchmoveListenerFn: () => void;
   removeWindowMouseupListenerFn: () => void;
   removeWindowTouchendListenerFn: () => void;
+  removeWindowTouchcancelListenerFn: (() => void) | null = null;
+  removeWindowBlurListenerFn: () => void;
+  /** the touch that drags, by its identifier: null for a mouse drag */
+  private dragTouchId: number | null = null;
   removeEmptyCellDragoverListenerFn: (() => void) | null;
   removeDocumentDragendListenerFn: (() => void) | null;
 
   constructor(private gridster: Gridster) {}
 
   destroy(): void {
+    this.removeWindowListeners();
     if (this.gridster.previewStyle) {
       this.gridster.previewStyle();
     }
@@ -103,7 +108,10 @@ export class GridsterEmptyCell {
     }
     if ($options.enableEmptyCellDrag && !this.removeEmptyCellMousedownListenerFn && options.emptyCellDragCallback) {
       this.removeEmptyCellMousedownListenerFn = this.gridster.renderer.listen(this.gridster.el, 'mousedown', this.emptyCellMouseDown);
-      this.removeEmptyCellTouchstartListenerFn = this.gridster.renderer.listen(this.gridster.el, 'touchstart', this.emptyCellMouseDown);
+      // not passive: a drag from an empty cell cancels the scroll the touch would start
+      this.removeEmptyCellTouchstartListenerFn = this.gridster.renderer.listen(this.gridster.el, 'touchstart', this.emptyCellMouseDown, {
+        passive: false
+      });
     } else if (!$options.enableEmptyCellDrag && this.removeEmptyCellMousedownListenerFn && this.removeEmptyCellTouchstartListenerFn) {
       this.removeEmptyCellMousedownListenerFn();
       this.removeEmptyCellTouchstartListenerFn();
@@ -180,6 +188,19 @@ export class GridsterEmptyCell {
   };
 
   emptyCellMouseDown = (e: MouseEvent): void => {
+    if (this.removeWindowTouchcancelListenerFn && this.dragTouchId !== null) {
+      // a touch drag goes on: another finger, or a mouse press, does not start another one. Unless its finger
+      // is not on the screen anymore: its end did not reach the window, and this touch starts a new drag
+      const touches = Array.from((e as unknown as TouchEvent).touches ?? []);
+      if (!('touches' in e) || touches.some(t => t.identifier === this.dragTouchId)) {
+        return;
+      }
+    }
+    const pressedTouch = (e as unknown as TouchEvent).changedTouches?.[0];
+    if ('touches' in e && pressedTouch) {
+      // the finger that touched now, not one already on the screen
+      Object.assign(e, { clientX: pressedTouch.clientX, clientY: pressedTouch.clientY });
+    }
     if (GridsterUtils.checkContentClassForEmptyCellClickEvent(this.gridster, e) || this.isScrollbarEvent(e)) {
       return;
     }
@@ -189,23 +210,67 @@ export class GridsterEmptyCell {
     const pressed = this.getCellFromEvent(e);
     const item = this.getValidItemFromEvent(e, { ...pressed, cols: 1, rows: 1 });
     const leftMouseButtonCode = 1;
-    if (!item || (e.buttons !== leftMouseButtonCode && !(e instanceof TouchEvent))) {
+    if (!item || (e.buttons !== leftMouseButtonCode && !('touches' in e))) {
       return;
     }
+    // a press that starts a drag replaces one whose end the window did not get, outside it or over a frame
+    this.emptyCellDragCancel();
     // the drag starts from the pressed cell, even when the previewed item was moved back to fit in the grid
     this.initialItem = { ...item, ...pressed };
     this.gridster.movingItem = item;
     this.gridster.previewStyle();
     this.gridster.zone.runOutsideAngular(() => {
       this.removeWindowMousemoveListenerFn = this.gridster.renderer.listen('window', 'mousemove', this.emptyCellMouseMove);
-      this.removeWindowTouchmoveListenerFn = this.gridster.renderer.listen('window', 'touchmove', this.emptyCellMouseMove);
+      this.removeWindowTouchmoveListenerFn = this.gridster.renderer.listen('window', 'touchmove', this.emptyCellMouseMove, { passive: false });
     });
     this.removeWindowMouseupListenerFn = this.gridster.renderer.listen('window', 'mouseup', this.emptyCellMouseUp);
-    this.removeWindowTouchendListenerFn = this.gridster.renderer.listen('window', 'touchend', this.emptyCellMouseUp);
+    this.removeWindowTouchendListenerFn = this.gridster.renderer.listen('window', 'touchend', this.emptyCellTouchEnd);
+    // the browser can cancel a touch: the drag ends without creating an item, and the touchmove listener,
+    // which cancels scrolling, is removed
+    this.removeWindowTouchcancelListenerFn = this.gridster.renderer.listen('window', 'touchcancel', this.emptyCellTouchCancel);
+    // a release outside the browser window is not sent to the page
+    this.removeWindowBlurListenerFn = this.gridster.renderer.listen('window', 'blur', this.emptyCellDragCancel);
+    this.dragTouchId = 'touches' in e ? (pressedTouch?.identifier ?? 0) : null;
   };
 
+  /**
+   * The touch that drags, among the touches of a touch event, with its position set on the event as for a
+   * mouse event: other fingers do not move or end the drag. Null when the event is not about it.
+   */
+  private dragTouch(e: TouchEvent, list: TouchList): TouchEvent | null {
+    const touch = Array.from(list ?? []).find(t => t.identifier === this.dragTouchId);
+    if (!touch) {
+      return null;
+    }
+    Object.assign(e, { clientX: touch.clientX, clientY: touch.clientY });
+    return e;
+  }
+
+  emptyCellTouchEnd = (e: TouchEvent): void => {
+    if (this.dragTouch(e, e.changedTouches)) {
+      this.emptyCellMouseUp(e as unknown as MouseEvent);
+    }
+  };
+
+  emptyCellTouchCancel = (e: TouchEvent): void => {
+    if (this.dragTouch(e, e.changedTouches)) {
+      this.emptyCellDragCancel();
+    }
+  };
+
+  /** whether the event comes from what started the drag: a touch drag ignores the mouse, and a mouse drag touches */
+  private fromDragPointer(e: MouseEvent): boolean {
+    return 'touches' in e === (this.dragTouchId !== null);
+  }
+
   emptyCellMouseMove = (e: MouseEvent): void => {
-    e.preventDefault();
+    if (!this.fromDragPointer(e) || ('touches' in e && !this.dragTouch(e as unknown as TouchEvent, (e as unknown as TouchEvent).touches))) {
+      return;
+    }
+    // a touchmove that belongs to a scroll already in progress cannot be cancelled; trying only logs a browser warning
+    if (e.cancelable) {
+      e.preventDefault();
+    }
     e.stopPropagation();
     const item = this.getValidItemFromEvent(e, this.initialItem);
     if (!item) {
@@ -216,11 +281,36 @@ export class GridsterEmptyCell {
     this.gridster.previewStyle();
   };
 
-  emptyCellMouseUp = (e: MouseEvent): void => {
+  private removeWindowListeners(): void {
+    if (!this.removeWindowTouchcancelListenerFn) {
+      return;
+    }
     this.removeWindowMousemoveListenerFn();
     this.removeWindowTouchmoveListenerFn();
     this.removeWindowMouseupListenerFn();
     this.removeWindowTouchendListenerFn();
+    this.removeWindowBlurListenerFn();
+    this.removeWindowTouchcancelListenerFn();
+    this.removeWindowTouchcancelListenerFn = null;
+    this.dragTouchId = null;
+  }
+
+  emptyCellDragCancel = (): void => {
+    if (!this.removeWindowTouchcancelListenerFn) {
+      return;
+    }
+    this.removeWindowListeners();
+    this.initialItem = null;
+    this.gridster.movingItem = null;
+    this.gridster.previewStyle();
+    this.gridster.cdRef.markForCheck();
+  };
+
+  emptyCellMouseUp = (e: MouseEvent): void => {
+    if (this.removeWindowTouchcancelListenerFn && !this.fromDragPointer(e)) {
+      return;
+    }
+    this.removeWindowListeners();
     const item = this.getValidItemFromEvent(e, this.initialItem);
     if (item) {
       this.gridster.movingItem = item;
