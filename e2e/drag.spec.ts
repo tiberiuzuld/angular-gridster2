@@ -1,0 +1,291 @@
+import { test } from '@playwright/test';
+import { check, fixedGrid, grid, item, items, overlaps, press, Rect, setup } from './helpers';
+
+test('basic drag, and a second drag in the opposite direction (#997 resets the last pointer position)', async ({ page }) => {
+  await setup(page, fixedGrid(), [
+    { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+    { id: 2, x: 4, y: 2, cols: 1, rows: 1 }
+  ]);
+  let p = await press(page, 1);
+  await page.mouse.move(p.x + 220, p.y, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  let it = await item(page, 1);
+  check('drag right by two cells', it.x === 2 && it.y === 0, it);
+  p = await press(page, 1);
+  await page.mouse.move(p.x - 110, p.y + 110, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  it = await item(page, 1);
+  check('second drag goes left and down', it.x === 1 && it.y === 1, it);
+  const g = await grid(page);
+  check('drag ended cleanly', !g.dragInProgress && !(await items(page)).some(i => i.moving), g.dragInProgress);
+});
+
+test('pushing during a drag keeps items apart (#1046)', async ({ page }) => {
+  await setup(page, fixedGrid(), [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 1 },
+    { id: 2, x: 2, y: 0, cols: 2, rows: 1 },
+    { id: 3, x: 4, y: 0, cols: 2, rows: 1 },
+    { id: 4, x: 0, y: 1, cols: 2, rows: 1 },
+    { id: 5, x: 2, y: 1, cols: 2, rows: 1 }
+  ]);
+  const p = await press(page, 4);
+  for (const [dx, dy] of [
+    [110, 0],
+    [220, -110],
+    [330, -110],
+    [110, -110],
+    [0, 0]
+  ]) {
+    await page.mouse.move(p.x + dx, p.y + dy, { steps: 8 });
+    await page.waitForTimeout(80);
+    const mid = await items(page);
+    if (overlaps(mid).length) {
+      check('no overlap while pushing', false, { at: [dx, dy], overlaps: overlaps(mid) });
+      await page.mouse.up();
+      return;
+    }
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const after = await items(page);
+  check('no overlap while pushing', true);
+  check('no overlap after the drop', !overlaps(after).length, overlaps(after));
+  check(
+    'all items inside the grid',
+    after.every(i => i.x >= 0 && i.y >= 0 && i.x + i.cols <= 6 && i.y + i.rows <= 4),
+    after.map(i => [i.id, i.x, i.y])
+  );
+});
+
+test('a fast drag far past the edge leaves the item inside the grid (#854)', async ({ page }) => {
+  await setup(page, fixedGrid({ enableBoundaryControl: true }), [{ id: 1, x: 2, y: 1, cols: 1, rows: 1 }]);
+  const g = await grid(page);
+  await press(page, 1);
+  await page.mouse.move(1395, 1295, { steps: 1 });
+  await page.waitForTimeout(150);
+  const mid = await item(page, 1);
+  const inside = (rect: Rect) =>
+    rect.left >= g.rect.left - 1 && rect.top >= g.rect.top - 1 && rect.right <= g.rect.right + 1 && rect.bottom <= g.rect.bottom + 1;
+  check('item stays inside the grid during one fast move past the corner', inside(mid.rect), { item: mid.rect, grid: g.rect });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  let it = await item(page, 1);
+  check('dropped in the last cell', it.x === 5 && it.y === 3, it);
+  await press(page, 1);
+  await page.mouse.move(2, 2, { steps: 1 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  it = await item(page, 1);
+  check('dropped in the first cell after a fast move past the opposite corner', it.x === 0 && it.y === 0, it);
+
+  // a scrolling grid can still auto-scroll down with boundary control on
+  await setup(
+    page,
+    fixedGrid({ enableBoundaryControl: true, gridType: 'scrollVertical', minRows: 30, maxRows: 30, displayGrid: 'none' }),
+    [
+      { id: 1, x: 0, y: 1, cols: 1, rows: 1 },
+      { id: 2, x: 3, y: 29, cols: 1, rows: 1 }
+    ],
+    '',
+    { height: '600px' }
+  );
+  const g2 = await grid(page);
+  const p = await press(page, 1);
+  await page.mouse.move(p.x, g2.rect.bottom - 3, { steps: 15 });
+  await page.waitForTimeout(1200);
+  const scrolled = (await grid(page)).scrollTop;
+  await page.mouse.up();
+  check('auto-scroll still works with boundary control', scrolled > 100, scrolled);
+});
+
+test('a moving item stays below the layer above (#613)', async ({ page }) => {
+  await setup(page, fixedGrid({ allowMultiLayer: true, defaultLayerIndex: 1, baseLayerIndex: 1, maxLayerIndex: 2 }), [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 2, layerIndex: 1 },
+    { id: 2, x: 1, y: 1, cols: 2, rows: 2, layerIndex: 2 }
+  ]);
+  const p = await press(page, 1);
+  await page.mouse.move(p.x + 20, p.y + 5, { steps: 4 });
+  await page.waitForTimeout(100);
+  const list = await items(page);
+  const a = list.find(i => i.id === 1)!,
+    b = list.find(i => i.id === 2)!;
+  const top = await page.evaluate(
+    ([x, y]) => ng.getComponent(document.elementFromPoint(x, y)!.closest('gridster-item')).item().id,
+    [b.rect.left + 20, b.rect.top + 20]
+  );
+  await page.mouse.up();
+  check('moving layer-1 item has a lower z-index than the layer-2 item', +a.zIndex < +b.zIndex, [a.zIndex, b.zIndex]);
+  check('the layer-2 item stays on top where they overlap', top === 2, top);
+});
+
+test('delayed drag start on selected text does not leave the item stuck (#421)', async ({ page }) => {
+  await setup(page, fixedGrid({ draggable: { enabled: true, delayStart: 300, ignoreContent: false } }), [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 1, label: 'Some text to select in this item' },
+    { id: 2, x: 4, y: 3, cols: 1, rows: 1 }
+  ]);
+  const it = await item(page, 1);
+  await page.evaluate(() => {
+    const label = document.querySelector<HTMLElement>('gridster-item label')!;
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  const label = await page.evaluate(() => {
+    const b = document.querySelector<HTMLElement>('gridster-item label')!.getBoundingClientRect();
+    return { x: b.left + 8, y: b.top + b.height / 2 };
+  });
+  await page.mouse.move(label.x, label.y);
+  await page.mouse.down();
+  await page.waitForTimeout(450);
+  await page.mouse.move(label.x + 120, label.y + 110, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const g = await grid(page);
+  const after = await item(page, 1);
+  check('drag ends after the mouse is released', !g.dragInProgress && !after.moving, { dragInProgress: g.dragInProgress, moving: after.moving });
+  check('item moved with the pointer', after.x === 1 && after.y === 1, { before: [it.x, it.y], after: [after.x, after.y] });
+});
+
+test('#941: with pushDirections north/south only, a stacked item moves up past its neighbour without reordering the others', async ({ page }) => {
+  const dash = [0, 1, 2, 3, 4].map(y => ({ id: y + 1, x: 0, y, cols: 2, rows: 1 }));
+  await setup(page, fixedGrid({ minRows: 5, maxRows: 5, pushDirections: { north: true, south: true, east: false, west: false } }), dash);
+  const p = await press(page, 4);
+  let reordered: { step: number; rows: number[][] } | null = null;
+  for (let step = 1; step <= 11; step++) {
+    await page.mouse.move(p.x, p.y - step * 10, { steps: 2 });
+    await page.waitForTimeout(40);
+    const mid = await items(page);
+    const y = (id: number) => mid.find(i => i.id === id)!.y;
+    if (y(1) !== 0 || y(2) !== 1) reordered = reordered || { step, rows: mid.map(i => [i.id, i.y]) };
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const after = (await items(page))
+    .sort((a, b) => a.id - b.id)
+    .map(i => i.y)
+    .join(',');
+  check('the 1st and 2nd items stay in place during the drag', !reordered, reordered);
+  check('the 4th and 3rd items swap', after === '0,1,3,2,4', after);
+});
+
+test('#1012: an item taller than the visible grid can be dragged up', async ({ page }) => {
+  await setup(
+    page,
+    fixedGrid({ gridType: 'verticalFixed', minCols: 6, maxCols: 6, minRows: 20, maxRows: 20, displayGrid: 'none' }),
+    [
+      { id: 1, x: 0, y: 6, cols: 2, rows: 8 },
+      { id: 2, x: 4, y: 19, cols: 1, rows: 1 }
+    ],
+    '',
+    { height: '600px' }
+  );
+  // scroll so the item's top is visible
+  await page.evaluate(() => (document.querySelector<HTMLElement>('gridster')!.scrollTop = 500));
+  await page.waitForTimeout(200);
+  const p = await press(page, 1, 18, 18);
+  await page.mouse.move(p.x, p.y - 2, { steps: 2 });
+  await page.waitForTimeout(600);
+  const still = await item(page, 1);
+  check('holding an oversized item still does not move it', still.y === 6, { y: still.y, scrollTop: (await grid(page)).scrollTop });
+  // one row up, the pointer still inside the grid
+  await page.mouse.move(p.x, p.y - 110, { steps: 10 });
+  await page.waitForTimeout(600);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const up = await item(page, 1);
+  check('an oversized item dragged up one row moves up one row', up.y === 5, { y: up.y });
+});
+
+test('#979: the bottom-most item of a scrolled fixed grid moves up and shrinks gradually', async ({ page }) => {
+  for (const outerMargin of [true, false]) {
+    const label = outerMargin ? '' : 'no outer margin: ';
+    await setup(
+      page,
+      fixedGrid({ outerMargin, minCols: 6, maxCols: 6, minRows: 10, maxRows: 100, displayGrid: 'none' }),
+      [
+        { id: 1, x: 0, y: 8, cols: 2, rows: 2 },
+        { id: 2, x: 4, y: 0, cols: 1, rows: 1 }
+      ],
+      '',
+      { height: '600px' }
+    );
+    await page.evaluate(() => (document.querySelector<HTMLElement>('gridster')!.scrollTop = 10000));
+    await page.waitForTimeout(200);
+    const before = await item(page, 1);
+    const p = await press(page, 1, 18, 18);
+    await page.mouse.move(p.x, p.y - 110, { steps: 10 });
+    await page.waitForTimeout(500);
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const moved = await item(page, 1);
+    check(label + 'dragging the bottom item up one row moves it up one row', moved.y === 7, { before: before.y, after: moved.y });
+    // shrink it from its bottom edge by one row, then hold
+    const it = await item(page, 1);
+    const hx = it.rect.left + it.rect.width / 2,
+      hy = it.rect.bottom - 2;
+    await page.mouse.move(hx, hy);
+    await page.mouse.down();
+    await page.mouse.move(hx, hy - 110, { steps: 10 });
+    await page.waitForTimeout(800);
+    const mid = await item(page, 1);
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const shrunk = await item(page, 1);
+    check(label + 'shrinking the bottom item by one row keeps one row', mid.rows === 1 && shrunk.rows === 1 && shrunk.y === 7, {
+      mid: mid.rows,
+      after: [shrunk.y, shrunk.rows]
+    });
+  }
+});
+
+test('#794: dragging up in a scrolled scrollVertical grid does not shrink the grid under the pointer', async ({ page }) => {
+  await setup(
+    page,
+    fixedGrid({ gridType: 'scrollVertical', minCols: 6, maxCols: 6, minRows: 4, maxRows: 100, displayGrid: 'none' }),
+    [
+      { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+      { id: 2, x: 2, y: 14, cols: 2, rows: 2 }
+    ],
+    '',
+    { height: '600px' }
+  );
+  await page.evaluate(() => (document.querySelector<HTMLElement>('gridster')!.scrollTop = 10000));
+  await page.waitForTimeout(200);
+  const start = await grid(page);
+  const p = await press(page, 2);
+  await page.mouse.move(p.x, p.y - 60, { steps: 6 });
+  await page.waitForTimeout(300);
+  const g = await grid(page);
+  const it = await item(page, 2);
+  await page.mouse.move(p.x, p.y - 120, { steps: 6 });
+  await page.waitForTimeout(300);
+  const it2 = await item(page, 2);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const dropped = await item(page, 2);
+  check('the grid keeps its scroll position during the drag', Math.abs(g.scrollTop - start.scrollTop) < 5, {
+    start: start.scrollTop,
+    during: g.scrollTop
+  });
+  check('the item follows the pointer', Math.abs(it2.rect.top - (p.y - 18 - 120)) < 5, { want: p.y - 138, got: it2.rect.top, first: it.rect.top });
+  check('it drops one row up', dropped.y === 13, dropped.y);
+});
+
+// #882: a tall item dragged one row down over a short one swaps with it, without waiting for a full row of its height
+test('a tall item swaps with a short one as soon as both fit (#882)', async ({ page }) => {
+  await setup(page, fixedGrid({ pushItems: false, swap: true }), [
+    { id: 1, x: 0, y: 0, cols: 1, rows: 2 },
+    { id: 2, x: 0, y: 2, cols: 1, rows: 1 }
+  ]);
+  const p = await press(page, 1);
+  await page.mouse.move(p.x, p.y + 110, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const list = await items(page);
+  const rows = list.sort((a, b) => a.id - b.id).map(i => i.y);
+  check('the tall item is one row down and the short one above it', rows[0] === 1 && rows[1] === 0, rows);
+  check('no overlap', !overlaps(list).length, overlaps(list));
+});
