@@ -249,3 +249,48 @@ test('#924: keepOrderInMobile stacks the items row by row, at their own height',
     }
   }
 });
+
+test('#669, #899: a grid whose layout shows and hides its own scrollbar settles', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', 'Firefox in the test image only has overlay scrollbars, which take no width');
+  await setup(page, fixedGrid({ gridType: 'scrollVertical', minCols: 6, maxCols: 6, minRows: 8, maxRows: 100, displayGrid: 'none' }), [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 2 }
+  ]);
+  /** the inner width of the grid and the width it is laid out for, every 40ms for a second; after a layout if asked */
+  const watch = (layout: boolean) =>
+    page.evaluate(async layout => {
+      const el = document.querySelector('gridster') as HTMLElement;
+      if (layout) {
+        ng.getComponent(el).calculateLayout();
+      }
+      const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+      const seen: string[] = [];
+      for (let i = 0; i < 25; i++) {
+        seen.push(el.clientWidth + '/' + ng.getComponent(el).curWidth);
+        await wait(40);
+      }
+      return seen;
+    }, layout);
+  // at some of these window widths, the 8 rows laid out for the width without a scrollbar are just too high
+  // for the grid, and laid out for the width with it, they fit
+  const unstable: string[] = [];
+  // the widths where the grid keeps the space of the scrollbar, which its content does not need there
+  const kept: number[] = [];
+  for (let width = 1190; width <= 1224; width += 2) {
+    await page.setViewportSize({ width, height: 1300 });
+    const settled = (await watch(false)).slice(10);
+    if (new Set(settled).size > 1) {
+      unstable.push(width + ': ' + settled.join(','));
+    }
+    const gutter = await page.evaluate(() => getComputedStyle(document.querySelector('gridster') as HTMLElement).scrollbarGutter);
+    if (gutter === 'stable') {
+      kept.push(width);
+    }
+  }
+  check('the grid settles at every window width', unstable.length === 0, unstable);
+  check('the grid keeps the space of the scrollbar where it would come and go', kept.length, kept);
+  // a layout for a change of the items, once the grid has settled, does not start it again
+  await page.setViewportSize({ width: kept[0] ?? 1206, height: 1300 });
+  await watch(false);
+  const after = await watch(true);
+  check('a new layout keeps the grid where it settled', new Set(after).size === 1, after);
+});

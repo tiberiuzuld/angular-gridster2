@@ -84,6 +84,11 @@ export class Gridster implements OnInit, OnDestroy {
       this.dragStartColumns = this.columns;
     }
     this._dragInProgress = value;
+    if (!value && this.releaseGutterPending) {
+      // a layout during the drag left the space kept for the scrollbar, and the drag may end without one: the
+      // size check lets go of it, and lays out again for the new width, as for a size change during a drag
+      this.resize$.next();
+    }
     if (!value && this.resizePending) {
       // the size changed during the drag or resize: check it now that it has ended
       this.resizePending = false;
@@ -95,6 +100,22 @@ export class Gridster implements OnInit, OnDestroy {
   private dragStartColumns = 0;
   /** a size check arrived while an item was dragged or resized */
   private resizePending = false;
+  /** the size the grid had before it was last laid out for a new size, and the size of its element then */
+  private lastResize: { width: number; height: number; offsetWidth: number; offsetHeight: number } | null = null;
+  /**
+   * The space for the vertical scrollbar is kept, as the grid showed and hid it with every layout: what the
+   * content was then, to let go of it once that changes
+   */
+  private scrollbarGutter: {
+    rows: number;
+    columns: number;
+    items: number;
+    offsetWidth: number;
+    offsetHeight: number;
+    layout: string;
+  } | null = null;
+  /** the next layout lets go of the space kept for the scrollbar, before it measures the grid */
+  private releaseGutterPending = false;
   emptyCell: GridsterEmptyCell = new GridsterEmptyCell(this);
   compact: GridsterCompact = new GridsterCompact(this);
   gridRenderer: GridsterRenderer = new GridsterRenderer(this);
@@ -202,6 +223,9 @@ export class Gridster implements OnInit, OnDestroy {
   }
 
   private resize(): void {
+    if (this.releaseGutterPending && !this.dragInProgress) {
+      this.releaseScrollbarGutter();
+    }
     // has to measure exactly like setGridSize(): comparing a client size with a stored offset size
     // reports a change on every pass when the element has a border or a scrollbar, and never settles
     const { width, height } = this.measureGridSize();
@@ -210,8 +234,103 @@ export class Gridster implements OnInit, OnDestroy {
     if (!this.hasRoomForCells()) {
       return;
     }
-    if ((width !== this.curWidth || height !== this.curHeight) && this.checkIfToResize()) {
-      this.onResize();
+    if ((width === this.curWidth && height === this.curHeight) || !this.checkIfToResize()) {
+      return;
+    }
+    // A layout for a width can change the width itself: the taller content shows a scrollbar, which takes
+    // the width away, and the content laid out for the smaller width no longer needs the scrollbar, and so
+    // on. Back to the width of the layout before, as a scrollbar appeared inside an element that kept its
+    // size: the space for the scrollbar is kept, so the grid stays at the smaller width (#669, #899). It
+    // lets go of it when the rows, columns, items or the size of the element change
+    const last = this.lastResize;
+    // not in the mobile layout, where the height of every item follows the width: there the content
+    // changes height in ways the grid does not keep track of
+    if (
+      !this.scrollbarGutter &&
+      !this.mobile &&
+      this.ownsScrollbarGutter() &&
+      last &&
+      last.width === width &&
+      last.height === height &&
+      this.shrankInside(width, height, last)
+    ) {
+      this.renderer.setStyle(this.el, 'scrollbar-gutter', 'stable');
+      this.scrollbarGutter = {
+        rows: this.rows,
+        columns: this.columns,
+        items: this.grid.length,
+        offsetWidth: this.el.offsetWidth,
+        offsetHeight: this.el.offsetHeight,
+        layout: this.layoutOptions()
+      };
+    }
+    this.onResize();
+  }
+
+  /**
+   * Whether only the width of the grid got smaller than its layout, while its element kept the size it had
+   * at the layout before and shows a vertical scrollbar: the space inside it went to the scrollbar, and not
+   * to a smaller container
+   */
+  private shrankInside(width: number, height: number, last: { offsetWidth: number; offsetHeight: number }): boolean {
+    const el = this.el;
+    // a vertical scrollbar is there, and the content overflows: not a border or padding that changed
+    const scrollbar = el.offsetWidth - el.clientWidth > 0 && el.scrollHeight > el.clientHeight;
+    return (
+      scrollbar && el.offsetWidth === last.offsetWidth && el.offsetHeight === last.offsetHeight && width < this.curWidth && height === this.curHeight
+    );
+  }
+
+  /** whether the app leaves the space of the scrollbar to the browser: the grid does not change its own setting */
+  private ownsScrollbarGutter(): boolean {
+    const view = this.el.ownerDocument?.defaultView;
+    const value = view && typeof view.getComputedStyle === 'function' ? view.getComputedStyle(this.el).scrollbarGutter : '';
+    return !value || value === 'auto';
+  }
+
+  /** the options that decide the size of the content, and how the grid is measured */
+  private layoutOptions(): string {
+    const o = this.$options();
+    return JSON.stringify([
+      o.gridType,
+      o.margin,
+      o.outerMargin,
+      o.outerMarginTop,
+      o.outerMarginRight,
+      o.outerMarginBottom,
+      o.outerMarginLeft,
+      o.fixedColWidth,
+      o.fixedRowHeight,
+      o.rowHeightRatio,
+      o.ignoreMarginInRow,
+      o.itemAspectRatio,
+      o.minRows,
+      o.maxRows,
+      o.minCols,
+      o.maxCols,
+      o.setGridSize,
+      o.mobileBreakpoint,
+      o.useBodyForBreakpoint,
+      o.keepFixedHeightInMobile,
+      o.keepFixedWidthInMobile,
+      o.addEmptyRowsCount
+    ]);
+  }
+
+  /** stops keeping the space for the scrollbar: it shows only when the content needs it again */
+  private releaseScrollbarGutter(): void {
+    this.releaseGutterPending = false;
+    if (this.scrollbarGutter) {
+      this.scrollbarGutter = null;
+      // the kept width is the one the layout grows from now: if the scrollbar comes back right away, the
+      // grid goes back to it and keeps the space again at once
+      this.lastResize = {
+        width: this.curWidth,
+        height: this.curHeight,
+        offsetWidth: this.el.offsetWidth,
+        offsetHeight: this.el.offsetHeight
+      };
+      this.renderer.removeStyle(this.el, 'scrollbar-gutter');
     }
   }
 
@@ -251,6 +370,12 @@ export class Gridster implements OnInit, OnDestroy {
 
   onResize = (): void => {
     if (this.el.clientWidth) {
+      this.lastResize = {
+        width: this.curWidth,
+        height: this.curHeight,
+        offsetWidth: this.el.offsetWidth,
+        offsetHeight: this.el.offsetHeight
+      };
       const $options = this.$options();
       if ($options.setGridSize) {
         // reset width/height so the size is recalculated afterward
@@ -324,6 +449,26 @@ export class Gridster implements OnInit, OnDestroy {
       }
     }
     rows += $options.addEmptyRowsCount;
+    const gutter = this.scrollbarGutter;
+    if (
+      gutter &&
+      !this.releaseGutterPending &&
+      !this.dragInProgress &&
+      (this.mobile ||
+        gutter.rows !== rows ||
+        gutter.columns !== columns ||
+        gutter.items !== this.grid.length ||
+        gutter.offsetWidth !== this.el.offsetWidth ||
+        gutter.offsetHeight !== this.el.offsetHeight ||
+        gutter.layout !== this.layoutOptions())
+    ) {
+      // other content, or an element of another size, may not need the scrollbar: laid out again without its
+      // space. This layout keeps it, as it measures the grid again further on: its width, cell sizes and
+      // mode all go together (and not in the middle of a drag, where a new width would move the item away
+      // from the pointer)
+      this.releaseGutterPending = true;
+      this.calculateLayout$.next();
+    }
     if (this.dragInProgress) {
       // a grid that shrinks under a moving item loses scroll height: the browser scrolls it back, the
       // content jumps under the pointer and the item moves further, so the grid only grows until the end
@@ -347,6 +492,10 @@ export class Gridster implements OnInit, OnDestroy {
   }
 
   calculateLayout(): void {
+    // not in the middle of a drag: it waits for the layout at the end
+    if (this.releaseGutterPending && !this.dragInProgress) {
+      this.releaseScrollbarGutter();
+    }
     if (this.compact) {
       this.compact.checkCompact();
     }

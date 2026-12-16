@@ -459,6 +459,266 @@ describe('size of the grid element', () => {
     expect(gridsterComponent.curWidth).toBe(600);
   });
 
+  describe('a scrollbar that comes and goes with the layout (#669, #899)', () => {
+    beforeEach(async () => {
+      // the element keeps its size: a scrollbar takes its width from the inside
+      Object.defineProperty(gridsterComponent.el, 'offsetWidth', { configurable: true, get: () => 830 });
+      // the content overflows the 400px of the element whenever a scrollbar shows
+      Object.defineProperty(gridsterComponent.el, 'scrollHeight', { configurable: true, get: () => (width < 830 ? 415 : 400) });
+      width = 830;
+      fixture.componentRef.setInput('options', {
+        gridType: 'scrollVertical',
+        minCols: 4,
+        maxCols: 4,
+        minRows: 4,
+        margin: 10,
+        mobileBreakpoint: 0
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await settle();
+    });
+
+    /** the element reports a new width, as when a layout shows or hides its scrollbar */
+    const sizeTo = async (next: number) => {
+      width = next;
+      observers[0].callback();
+      await settle();
+    };
+    /** the layout for 830 shows a scrollbar, the one for 815 hides it again */
+    const bounce = async () => {
+      await sizeTo(815);
+      await sizeTo(830);
+      await sizeTo(815);
+    };
+    const gutter = () => (gridsterComponent.el as HTMLElement).style.getPropertyValue('scrollbar-gutter');
+    /** an item that makes the grid 10 rows high */
+    const tallItem = () => ({
+      notPlaced: false,
+      $item: () => ({ x: 0, y: 0, cols: 1, rows: 10 }),
+      setSize: vi.fn(),
+      drag: { toggle: vi.fn() },
+      resize: { toggle: vi.fn() }
+    });
+
+    it('keeps the space of the scrollbar, so the grid stays at the smaller width', async () => {
+      await sizeTo(815);
+      await sizeTo(830);
+      expect(gutter()).toBe('');
+
+      await sizeTo(815);
+
+      expect(gutter()).toBe('stable');
+      expect(gridsterComponent.curWidth).toBe(815);
+      expect(gridsterComponent.curColWidth).toBe((815 - 10) / 4);
+    });
+
+    it('follows a container that is made smaller and larger again quickly', async () => {
+      // a side panel opened and closed twice: the element itself changes size, no scrollbar involved
+      Object.defineProperty(gridsterComponent.el, 'offsetWidth', { configurable: true, get: () => width });
+      await sizeTo(600);
+      await sizeTo(830);
+      await sizeTo(600);
+      await sizeTo(830);
+
+      expect(gutter()).toBe('');
+      expect(gridsterComponent.curWidth).toBe(830);
+    });
+
+    it('follows a container that keeps a scrollbar and changes by the width of one', async () => {
+      // a grid that always shows its 15px scrollbar, in a container that loses and gets back 15px
+      Object.defineProperty(gridsterComponent.el, 'offsetWidth', { configurable: true, get: () => width + 15 });
+      await sizeTo(815);
+      await sizeTo(800);
+      await sizeTo(815);
+      await sizeTo(800);
+      await sizeTo(815);
+
+      expect(gutter()).toBe('');
+      expect(gridsterComponent.curWidth).toBe(815);
+    });
+
+    it('does not keep space for a scrollbar when the content does not overflow', async () => {
+      // a border or padding that comes and goes takes the width, not a scrollbar
+      Object.defineProperty(gridsterComponent.el, 'scrollHeight', { configurable: true, get: () => 400 });
+      await bounce();
+
+      expect(gutter()).toBe('');
+      expect(gridsterComponent.curWidth).toBe(815);
+    });
+
+    it('lets go of the space once the number of rows changes, and lays out again', async () => {
+      await bounce();
+
+      gridsterComponent.grid = [tallItem()];
+      gridsterComponent.calculateLayout();
+      // this layout keeps the space, so its width, cells and mode go together
+      expect(gutter()).toBe('stable');
+      expect(gridsterComponent.rows).toBe(10);
+      expect(gridsterComponent.curWidth).toBe(815);
+      expect(gridsterComponent.curColWidth).toBe((815 - 10) / 4);
+
+      // the next layout lets go of it: the element is then as wide as it is
+      width = 830;
+      await settle();
+      expect(gutter()).toBe('');
+      expect(gridsterComponent.curWidth).toBe(830);
+      expect(gridsterComponent.curColWidth).toBe((830 - 10) / 4);
+      gridsterComponent.grid = [];
+    });
+
+    it('keeps the space while an item is dragged, even when it adds rows', async () => {
+      await bounce();
+
+      gridsterComponent.dragInProgress = true;
+      gridsterComponent.grid = [tallItem()];
+      gridsterComponent.calculateLayout();
+      expect(gutter()).toBe('stable');
+      expect(gridsterComponent.curWidth).toBe(815);
+
+      gridsterComponent.dragInProgress = false;
+      gridsterComponent.calculateLayout();
+      await settle();
+      expect(gutter()).toBe('');
+      gridsterComponent.grid = [];
+    });
+
+    it('keeps the space through a drag that starts before the layout which lets go of it', async () => {
+      await bounce();
+      gridsterComponent.grid = [tallItem()];
+      gridsterComponent.calculateLayout();
+
+      gridsterComponent.dragInProgress = true;
+      await settle();
+      expect(gutter()).toBe('stable');
+      expect(gridsterComponent.curWidth).toBe(815);
+
+      // a drag that ends without a layout of its own, as one dropped where it started: the stop handlers
+      // update the grid at once, with the space still kept
+      gridsterComponent.dragInProgress = false;
+      gridsterComponent.updateGrid();
+      expect(gridsterComponent.curWidth).toBe(815);
+
+      // the size check after it lets go of the space, and lays out for the width without it
+      width = 830;
+      await settle();
+      expect(gutter()).toBe('');
+      expect(gridsterComponent.curColWidth).toBe((830 - 10) / 4);
+      expect(gridsterComponent.curWidth).toBe(830);
+      gridsterComponent.grid = [];
+    });
+
+    it('lets go of the space when the element changes size', async () => {
+      await bounce();
+
+      Object.defineProperty(gridsterComponent.el, 'offsetWidth', { configurable: true, get: () => 1000 });
+      // the window listener lays out at once
+      width = 1000;
+      gridsterComponent.onResize();
+      await settle();
+
+      expect(gutter()).toBe('');
+      expect(gridsterComponent.curWidth).toBe(1000);
+    });
+
+    it('keeps the space when the api asks to measure again, or options change, with the same content', async () => {
+      await bounce();
+
+      gridsterComponent.api.resize();
+      await settle();
+      expect(gutter()).toBe('stable');
+
+      // dragging turned off: the content stays as it is
+      fixture.componentRef.setInput('options', {
+        gridType: 'scrollVertical',
+        minCols: 4,
+        maxCols: 4,
+        minRows: 4,
+        margin: 10,
+        mobileBreakpoint: 0,
+        draggable: { enabled: false }
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await settle();
+      expect(gutter()).toBe('stable');
+      expect(gridsterComponent.curWidth).toBe(815);
+    });
+
+    it('does not keep the space in the mobile layout, and lets go of it there', async () => {
+      await bounce();
+      expect(gutter()).toBe('stable');
+
+      fixture.componentRef.setInput('options', {
+        gridType: 'scrollVertical',
+        minCols: 4,
+        maxCols: 4,
+        minRows: 4,
+        margin: 10,
+        mobileBreakpoint: 2000
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await settle();
+      expect(gridsterComponent.mobile).toBe(true);
+      expect(gutter()).toBe('');
+
+      await sizeTo(830);
+      await bounce();
+      expect(gutter()).toBe('');
+    });
+
+    it('keeps the space again at once when the scrollbar comes back after it let go', async () => {
+      await bounce();
+      gridsterComponent.grid = [tallItem()];
+      gridsterComponent.calculateLayout();
+      // the release layout grows to 830, where the scrollbar shows again
+      width = 830;
+      await settle();
+      expect(gutter()).toBe('');
+
+      await sizeTo(815);
+
+      expect(gutter()).toBe('stable');
+      gridsterComponent.grid = [];
+    });
+
+    it('leaves a scrollbar-gutter of the app alone', async () => {
+      (gridsterComponent.el as HTMLElement).style.setProperty('scrollbar-gutter', 'stable both-edges');
+      await bounce();
+
+      expect(gutter()).toBe('stable both-edges');
+    });
+
+    it('lets go of the space with options that change the content', async () => {
+      await bounce();
+
+      fixture.componentRef.setInput('options', { gridType: 'scrollVertical', minCols: 4, maxCols: 4, minRows: 4, margin: 5, mobileBreakpoint: 0 });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await settle();
+      expect(gutter()).toBe('');
+
+      // rows without their margin
+      await sizeTo(830);
+      await bounce();
+      expect(gutter()).toBe('stable');
+      fixture.componentRef.setInput('options', {
+        gridType: 'scrollVertical',
+        minCols: 4,
+        maxCols: 4,
+        minRows: 4,
+        margin: 5,
+        mobileBreakpoint: 0,
+        ignoreMarginInRow: true
+      });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await settle();
+      expect(gutter()).toBe('');
+    });
+  });
+
   it('stops watching when the grid is destroyed', async () => {
     fixture.componentRef.setInput('options', {});
     fixture.detectChanges();
