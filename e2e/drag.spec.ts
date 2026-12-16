@@ -289,3 +289,54 @@ test('a tall item swaps with a short one as soon as both fit (#882)', async ({ p
   check('the tall item is one row down and the short one above it', rows[0] === 1 && rows[1] === 0, rows);
   check('no overlap', !overlaps(list).length, overlaps(list));
 });
+
+test('#615: an item whose geometry is in getters and setters drags, and the new place reaches the object behind them', async ({ page }) => {
+  await setup(page, fixedGrid(), null, '', { height: '600px', width: '900px' });
+  await page.evaluate(() => {
+    class Geometry {
+      readonly size = { x: 0, y: 0, cols: 1, rows: 1 };
+      constructor(public id: number) {}
+      get x(): number {
+        return this.size.x;
+      }
+      set x(value: number) {
+        this.size.x = value;
+      }
+      get y(): number {
+        return this.size.y;
+      }
+      set y(value: number) {
+        this.size.y = value;
+      }
+      get cols(): number {
+        return this.size.cols;
+      }
+      set cols(value: number) {
+        this.size.cols = value;
+      }
+      get rows(): number {
+        return this.size.rows;
+      }
+      set rows(value: number) {
+        this.size.rows = value;
+      }
+    }
+    const geometry = new Geometry(1);
+    geometry.size.cols = 2;
+    (window as unknown as { geometry: Geometry }).geometry = geometry;
+    const host = ng.getOwningComponent(document.querySelector('gridster'));
+    host.dashboard = [geometry];
+    ng.applyChanges(host);
+  });
+  await page.waitForTimeout(500);
+  const before = await item(page, 1);
+  check('the item takes its size from the getters', before.cols === 2 && before.rect.width > 150, before);
+
+  const p = await press(page, 1);
+  await page.mouse.move(p.x + 225, p.y + 115, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+
+  const size = await page.evaluate(() => (window as unknown as { geometry: { size: object } }).geometry.size);
+  check('the new place is written through the setters', JSON.stringify(size) === JSON.stringify({ x: 2, y: 1, cols: 2, rows: 1 }), size);
+});

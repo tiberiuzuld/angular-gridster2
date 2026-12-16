@@ -34,6 +34,40 @@ describe('merge method', () => {
     expect(JSON.stringify(GridsterUtils.merge(obj1, obj2, properties))).not.toBe(JSON.stringify(obj2));
     expect(JSON.stringify(GridsterUtils.merge(obj1, obj2, properties))).not.toBe(JSON.stringify(properties));
   });
+  it('reads properties that are getters and setters of a class (#615)', () => {
+    // the geometry of the item is kept in another object; the grid writes the new place back through the setters
+    class Geometry {
+      readonly size = { cols: 3, rows: 2 };
+      get cols(): number {
+        return this.size.cols;
+      }
+      set cols(value: number) {
+        this.size.cols = value;
+      }
+      get rows(): number {
+        return this.size.rows;
+      }
+      set rows(value: number) {
+        this.size.rows = value;
+      }
+      get handles(): { s: boolean } {
+        return { s: false };
+      }
+      x = 1;
+    }
+    const item = new Geometry();
+    const properties = { cols: undefined, rows: undefined, x: undefined, y: undefined, handles: { s: undefined } };
+    expect(GridsterUtils.merge({}, item, properties)).toEqual({ cols: 3, rows: 2, x: 1, handles: { s: false } });
+
+    item.cols = 4;
+    expect(item.size.cols).toBe(4);
+    expect(GridsterUtils.merge({}, item, properties).cols).toBe(4);
+  });
+  it('keeps obj1 when obj2 has no value or an object where a plain value is expected', () => {
+    expect(GridsterUtils.merge({ a: 1 }, null, { a: undefined })).toEqual({ a: 1 });
+    expect(GridsterUtils.merge({ a: { b: 1 } }, { a: null }, { a: { b: undefined } })).toEqual({ a: { b: 1 } });
+    expect(GridsterUtils.merge({ a: 1 }, { a: { b: 2 } }, { a: 0 })).toEqual({ a: 1 });
+  });
 });
 
 describe('check touch event', () => {

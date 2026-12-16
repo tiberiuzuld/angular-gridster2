@@ -4,16 +4,21 @@ import { DirTypes, GridsterConfigStrict, GridType } from './gridsterConfig';
 export class GridsterUtils {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   static merge(obj1: any, obj2: any, properties: any): any {
-    for (const p in obj2) {
-      if (obj2[p] !== void 0 && properties.hasOwnProperty(p)) {
-        if (typeof obj2[p] === 'object') {
+    if (obj2 === null || obj2 === undefined || properties === null || typeof properties !== 'object') {
+      return obj1;
+    }
+    // the known properties, read from obj2: getters of a class are not listed by for...in on its instances (#615)
+    for (const p of Object.keys(properties)) {
+      const value = obj2[p];
+      if (value !== void 0) {
+        if (typeof value === 'object') {
           // create an empty object for the property if obj1 does not already have one.
           if (!(p in obj1)) {
             obj1[p] = {};
           }
-          obj1[p] = GridsterUtils.merge(obj1[p], obj2[p], properties[p]);
+          obj1[p] = GridsterUtils.merge(obj1[p], value, properties[p]);
         } else {
-          obj1[p] = obj2[p];
+          obj1[p] = value;
         }
       }
     }
