@@ -171,7 +171,14 @@ export type Draggable = DragBase & {
   dragHandleClass?: string;
   dropOverItems?: boolean;
   dropOverItemsCallback?: (source: GridsterItemConfig, target: GridsterItemConfig, grid?: Gridster) => void;
+  /** a focused item is grabbed and dropped with Space or Enter, moved by a cell with the arrow keys, put back with Escape */
+  keyboard?: boolean;
+  /** the text a screen reader reads as an item is moved with the keyboard, in place of the English one; place is where the item is now */
+  keyboardAnnouncement?: (action: KeyboardDragAction, item: GridsterItemConfig, place: { x: number; y: number }) => string;
 };
+
+/** what happened to an item moved with the keyboard */
+export type KeyboardDragAction = 'grab' | 'move' | 'drop' | 'cancel';
 
 export type Resizable = DragBase & {
   handles?: ResizableHandles;

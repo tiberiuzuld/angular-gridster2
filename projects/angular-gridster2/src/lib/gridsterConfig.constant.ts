@@ -82,8 +82,11 @@ export const GridsterConfigService: GridsterConfig = {
     start: undefined, // callback when dragging an item starts.
     // Arguments: item, gridsterItem, event
     dropOverItems: false, // enable drop items on top other item
-    dropOverItemsCallback: undefined // callback on drop over another item
+    dropOverItemsCallback: undefined, // callback on drop over another item
     // Arguments: source, target, gridComponent
+    keyboard: false, // a focused item is grabbed and dropped with Space or Enter, moved with the arrow keys, put back with Escape
+    keyboardAnnouncement: undefined // the text a screen reader reads as an item moves with the keyboard, in place of the English one
+    // Arguments: action ('grab', 'move', 'drop' or 'cancel'), item, place: { x, y } where the item is now
   },
   resizable: {
     delayStart: 0, // milliseconds to delay the start of resize, useful for touch interaction

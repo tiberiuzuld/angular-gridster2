@@ -12,6 +12,7 @@ import {
   OnDestroy,
   OnInit,
   Renderer2,
+  signal,
   viewChild,
   ViewEncapsulation
 } from '@angular/core';
@@ -96,6 +97,10 @@ export class Gridster implements OnInit, OnDestroy {
     }
   }
   private _dragInProgress = false;
+  /** a drag has ended and waits for the stop callback to keep or undo it: no other drag starts until then */
+  dropPending = false;
+  /** what a screen reader reads as an item is moved with the keyboard, see GridsterDraggable.announce() */
+  readonly announcement = signal('');
   private dragStartRows = 0;
   private dragStartColumns = 0;
   /** a size check arrived while an item was dragged or resized */

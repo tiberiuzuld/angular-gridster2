@@ -103,7 +103,7 @@ export class GridsterResizable {
   }
 
   dragStart(e: MouseEvent): void {
-    if ((e.which && e.which !== 1) || this.gridster.dragInProgress) {
+    if ((e.which && e.which !== 1) || this.gridster.dragInProgress || this.gridster.dropPending) {
       return;
     }
     const options = this.gridster.options();
@@ -276,12 +276,11 @@ export class GridsterResizable {
     };
     this.gridster.updateGrid();
     const options = this.gridster.options();
-    if (options.resizable && options.resizable.stop) {
-      Promise.resolve(options.resizable.stop(this.gridsterItem.item(), this.gridsterItem, e)).then(this.makeResize, this.cancelResize);
-    } else {
-      this.makeResize();
-    }
     setTimeout(() => {
+      // the item can be gone by then
+      if (!this.gridsterItem) {
+        return;
+      }
       this.gridsterItem.renderer.removeClass(this.gridsterItem.el, 'gridster-item-resizing');
       this.gridsterItem.isResizing.set(false);
       if (this.gridster) {
@@ -289,6 +288,27 @@ export class GridsterResizable {
         this.gridster.previewStyle();
       }
     });
+    if (options.resizable && options.resizable.stop) {
+      // no other drag or resize starts until the callback decides: its late decision would end that one
+      const gridster = this.gridster;
+      const settle = (then: () => void) => (): void => {
+        gridster.dropPending = false;
+        if (this.gridster) {
+          then();
+        }
+      };
+      gridster.dropPending = true;
+      let decision: unknown;
+      try {
+        decision = options.resizable.stop(this.gridsterItem.item(), this.gridsterItem, e);
+      } catch (error) {
+        settle(this.cancelResize)();
+        throw error;
+      }
+      Promise.resolve(decision).then(settle(this.makeResize), settle(this.cancelResize));
+    } else {
+      this.makeResize();
+    }
   };
 
   /** scroll offset of the grid's content, mirrored in RTL like the pointer: see GridsterUtils.contentOffset */

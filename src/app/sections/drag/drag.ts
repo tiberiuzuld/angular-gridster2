@@ -43,7 +43,8 @@ export class Drag {
       stop: Drag.eventStop,
       start: Drag.eventStart,
       dropOverItems: false,
-      dropOverItemsCallback: Drag.overlapEvent
+      dropOverItemsCallback: Drag.overlapEvent,
+      keyboard: true
     },
     resizable: {
       enabled: true

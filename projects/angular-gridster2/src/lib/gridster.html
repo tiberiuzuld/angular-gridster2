@@ -11,3 +11,7 @@
 <ng-content />
 
 <gridster-preview class="gridster-preview" />
+@if ($options().draggable.keyboard) {
+  <!-- read by screen readers as an item is moved with the keyboard -->
+  <div class="gridster-announcer" aria-live="assertive" aria-atomic="true">{{ announcement() }}</div>
+}

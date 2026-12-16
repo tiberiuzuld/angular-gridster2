@@ -86,3 +86,15 @@ gridster .gridster-row {
   border-top: 1px solid white;
   border-bottom: 1px solid white;
 }
+
+gridster .gridster-announcer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  pointer-events: none;
+}
