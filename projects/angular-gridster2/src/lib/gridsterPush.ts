@@ -122,15 +122,15 @@ export class GridsterPush {
       return false;
     }
     const conflicts: GridsterItem[] = this.gridster.findItemsWithItem(gridsterItem.$item());
-    const invert = direction === this.fromNorth || direction === this.fromWest;
-    // sort the list of conflicts in order of [y,x]. Invert when the push is from north and west
-    // this is done so they don't conflict witch each other and revert positions, keeping the previous order
+    // the items furthest along the push go first, so they make room for the others instead of being pushed
+    // past by them, which would reverse their order. Along the push's own axis, then along the axis of the
+    // first other direction it tries (south for a push to the side, east for a push up or down) (#818)
+    const vertical = direction === this.fromNorth || direction === this.fromSouth;
+    const sign = direction === this.fromNorth || direction === this.fromWest ? -1 : 1;
     conflicts.sort((a, b) => {
-      if (invert) {
-        return b.$item().y - a.$item().y || b.$item().x - a.$item().x;
-      } else {
-        return a.$item().y - b.$item().y || a.$item().x - b.$item().x;
-      }
+      const $a = a.$item();
+      const $b = b.$item();
+      return vertical ? sign * ($a.y - $b.y) || $b.x - $a.x : sign * ($a.x - $b.x) || $b.y - $a.y;
     });
     let makePush = true;
     // Each child records its own pushes before we record that child.

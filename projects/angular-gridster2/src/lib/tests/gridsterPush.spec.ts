@@ -75,6 +75,30 @@ function drag(items: GridsterItemConfig[], index: number, path: [number, number]
 }
 
 describe('GridsterPush', () => {
+  describe('keeps the order of the items it pushes (#818)', () => {
+    const four: GridsterConfig = { minRows: 4, maxRows: 4 };
+
+    it('pushes a column of two down in order when a wide item moves onto it from the right', () => {
+      const items = [tile(0, 0), tile(0, 1), tile(1, 0, 2, 2)];
+      drag(items, 2, [[0, 0]], four);
+      expect(items.map(i => [i.x, i.y])).toEqual([
+        [0, 2],
+        [0, 3],
+        [0, 0]
+      ]);
+    });
+
+    it('pushes a column of two down in order when a wide item moves onto it from the left', () => {
+      const items = [tile(2, 0), tile(2, 1), tile(0, 0, 2, 2)];
+      drag(items, 2, [[1, 0]], four);
+      expect(items.map(i => [i.x, i.y])).toEqual([
+        [2, 2],
+        [2, 3],
+        [1, 0]
+      ]);
+    });
+  });
+
   it('rolls back nested pushes when C cannot fit on the right half of A', () => {
     const items = fullGrid();
     drag(items, 2, [[1, 0]]);
