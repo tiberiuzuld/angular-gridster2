@@ -188,4 +188,10 @@ export class GridsterUtils {
       y: !$options.setGridSize && (type === GridType.Fixed || type === GridType.ScrollVertical || type === GridType.VerticalFixed)
     };
   }
+
+  /** the axes along which a drag or resize at the edge scrolls the grid and extends it */
+  static autoScrollAxes($options: GridsterConfigStrict): { x: boolean; y: boolean } {
+    const axes = GridsterUtils.scrollAxes($options);
+    return { x: axes.x && !$options.disableScrollHorizontal, y: axes.y && !$options.disableScrollVertical };
+  }
 }

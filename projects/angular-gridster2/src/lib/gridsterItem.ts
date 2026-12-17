@@ -20,6 +20,7 @@ import {
 
 import { Gridster } from './gridster';
 import { GridsterDraggable } from './gridsterDraggable';
+import { GridsterItemKeyboard } from './gridsterKeyboard';
 import type { GridsterItemConfig, ResizableHandles } from './gridsterItemConfig';
 import { GridsterResizable } from './gridsterResizable';
 import { GridsterUtils } from './gridsterUtils';
@@ -90,6 +91,7 @@ export class GridsterItem implements OnInit, OnDestroy {
   height: number;
   drag: GridsterDraggable = new GridsterDraggable(this, this.gridster, this.zone, this.cdRef);
   resize: GridsterResizable = new GridsterResizable(this, this.gridster, this.zone);
+  keyboard = new GridsterItemKeyboard(this, this.gridster);
   notPlaced: boolean;
   init: boolean;
   isMoving = signal(false);
@@ -119,9 +121,10 @@ export class GridsterItem implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.gridster.removeItem(this);
+    this.keyboard.destroy();
     this.drag.destroy();
     this.resize.destroy();
-    this.drag = this.resize = null!;
+    this.drag = this.resize = this.keyboard = null!;
   }
 
   setSize(): void {

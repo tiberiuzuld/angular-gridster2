@@ -1,5 +1,5 @@
 import { test } from '@playwright/test';
-import { check, fixedGrid, item, items, overlaps, setup } from './helpers';
+import { check, fixedGrid, grid, item, items, overlaps, setup } from './helpers';
 
 test('resize from the south-east handle (#994, push resize rows fix)', async ({ page }) => {
   await setup(page, fixedGrid({ pushResizeItems: true }), [
@@ -107,4 +107,36 @@ test('#507: a resize pushes items in a grid that turns dragging off', async ({ p
     !overlaps(after).length,
     after.map(i => [i.id, i.x, i.y, i.cols, i.rows])
   );
+});
+
+test('#886: an item is resized and put back with the keyboard, and a screen reader is told', async ({ page }) => {
+  await setup(page, fixedGrid({ resizable: { enabled: true, keyboard: true } }), [
+    { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+    { id: 2, x: 1, y: 0, cols: 1, rows: 1 }
+  ]);
+  const el = page.locator('gridster-item').first();
+  check('the item can be reached with Tab', (await el.getAttribute('tabindex')) === '0', await el.getAttribute('tabindex'));
+  await el.focus();
+  const announcer = page.locator('.gridster-announcer');
+  await page.keyboard.press('Shift+Space');
+  check('Shift and Space start a resize', (await grid(page)).dragInProgress && (await el.getAttribute('class'))!.includes('gridster-item-resizing'));
+  check('the start is announced', (await announcer.textContent())!.startsWith('Resizing, 1 column by 1 row'), await announcer.textContent());
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  let it = await item(page, 1);
+  check('the arrows resize it by a cell', it.cols === 2 && it.rows === 2, it);
+  check('the item is shown at its new size', Math.abs(it.rect.width - 210) < 2 && Math.abs(it.rect.height - 210) < 2, it.rect);
+  check('the item in the way is pushed', !overlaps(await items(page)).length, await items(page));
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  it = await item(page, 1);
+  check('Enter keeps the size', !(await grid(page)).dragInProgress && it.cols === 2 && it.rows === 2, it);
+  check('the end is announced', (await announcer.textContent())!.trim() === 'Resized to 2 columns by 2 rows.', await announcer.textContent());
+
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  it = await item(page, 1);
+  check('Escape puts it back', it.cols === 2 && it.rows === 2 && !(await grid(page)).dragInProgress, it);
 });

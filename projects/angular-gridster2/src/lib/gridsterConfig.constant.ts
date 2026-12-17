@@ -45,6 +45,8 @@ export const GridsterConfigService: GridsterConfig = {
   useTransformPositioning: true, // toggle between transform or top/left positioning of items
   scrollSensitivity: 10, // margin of the dashboard where to start scrolling
   scrollSpeed: 20, // how much to scroll each mouse move when in the scrollSensitivity zone
+  keyboardAnnouncement: undefined, // the text a screen reader reads as an item is moved or resized with the keyboard, in place of the English one
+  // Arguments: action ('grab', 'move', 'drop', 'cancel', 'resizeStart', 'resize', 'resizeEnd' or 'resizeCancel'), item, place: { x, y, cols, rows } where the item is now
   scrollContainers: false, // while dragging or resizing at an edge of the page or of a scrolling container of the grid, scroll it too: where the grid cannot scroll further
   initCallback: undefined, // callback to call when the grid is initialized, before its first layout: cell sizes are not known yet. Arguments: gridsterComponent, gridsterApi
   destroyCallback: undefined, // callback to call after grid has destroyed. Arguments: gridsterComponent
@@ -84,9 +86,7 @@ export const GridsterConfigService: GridsterConfig = {
     dropOverItems: false, // enable drop items on top other item
     dropOverItemsCallback: undefined, // callback on drop over another item
     // Arguments: source, target, gridComponent
-    keyboard: false, // a focused item is grabbed and dropped with Space or Enter, moved with the arrow keys, put back with Escape
-    keyboardAnnouncement: undefined // the text a screen reader reads as an item moves with the keyboard, in place of the English one
-    // Arguments: action ('grab', 'move', 'drop' or 'cancel'), item, place: { x, y } where the item is now
+    keyboard: false // a focused item is grabbed and dropped with Space or Enter, moved with the arrow keys, put back with Escape
   },
   resizable: {
     delayStart: 0, // milliseconds to delay the start of resize, useful for touch interaction
@@ -102,7 +102,8 @@ export const GridsterConfigService: GridsterConfig = {
       nw: true
     }, // resizable edges of an item
     stop: undefined, // callback when resizing an item stops. Accepts Promise return to cancel/approve resize.
-    start: undefined // callback when resizing an item starts.
+    start: undefined, // callback when resizing an item starts.
+    keyboard: false // Shift with Space or Enter resizes the focused item: the arrow keys move its end edges, Space or Enter ends, Escape cancels
     // Arguments: item, gridsterItem, event
   },
   swap: true, // allow items to switch position if drop on top of another

@@ -3,6 +3,7 @@ import { NgZone, signal } from '@angular/core';
 import { Gridster } from './gridster';
 import { DirTypes } from './gridsterConfig';
 import { GridsterItem } from './gridsterItem';
+import type { KeyboardInteraction } from './gridsterKeyboard';
 import { ResizableHandles } from './gridsterItemConfig';
 import { GridsterPush } from './gridsterPush';
 import { GridsterPushResize } from './gridsterPushResize';
@@ -10,7 +11,7 @@ import { GridsterResizeEventType } from './gridsterResizeEventType';
 import { cancelScroll, pushedPointer, scroll, updateScrollPush } from './gridsterScroll';
 import { GridsterUtils } from './gridsterUtils';
 
-export class GridsterResizable {
+export class GridsterResizable implements KeyboardInteraction {
   lastMouse = {
     clientX: 0,
     clientY: 0
@@ -76,6 +77,10 @@ export class GridsterResizable {
   width: number;
   height: number;
   hasRatio: boolean;
+  /** the item is resized with the keyboard, see keyboardStart() */
+  private keyboard = false;
+  /** listeners of a keyboard resize, it ends when the item loses focus */
+  private keyboardListeners: (() => void)[] = [];
 
   constructor(
     private gridsterItem: GridsterItem,
@@ -84,7 +89,8 @@ export class GridsterResizable {
   ) {}
 
   destroy(): void {
-    if (typeof this.mouseup === 'function' && this.gridster) {
+    if ((typeof this.mouseup === 'function' || this.keyboard) && this.gridster) {
+      this.keyboard = false;
       // destroyed mid-resize: no stop event will reach this instance anymore
       cancelScroll();
       this.push?.restoreItems();
@@ -106,11 +112,7 @@ export class GridsterResizable {
     if ((e.which && e.which !== 1) || this.gridster.dragInProgress || this.gridster.dropPending) {
       return;
     }
-    const options = this.gridster.options();
-    const $options = this.gridster.$options();
-    if (options.resizable && options.resizable.start) {
-      options.resizable.start(this.gridsterItem.item(), this.gridsterItem, e);
-    }
+    this.callStart(e);
     e.stopPropagation();
     e.preventDefault();
 
@@ -128,14 +130,32 @@ export class GridsterResizable {
     // the browser would start dragging selected text or an image and stop sending mouse events
     this.nativeDrag = this.gridsterItem.renderer.listen('document', 'dragstart', (event: Event) => event.preventDefault());
 
-    this.gridsterItem.renderer.addClass(this.gridsterItem.el, 'gridster-item-resizing');
-    this.gridsterItem.isResizing.set(true);
+    this.startResizing();
     this.lastMouse.clientX = e.clientX;
     this.lastMouse.clientY = e.clientY;
-    this.left = this.gridsterItem.left;
-    this.top = this.gridsterItem.top;
     this.originalClientX = e.clientX;
     this.originalClientY = e.clientY;
+    this.diffLeft = e.clientX + this.offsetLeft - this.left;
+    this.diffRight = e.clientX + this.offsetLeft - this.right;
+    this.diffTop = e.clientY + this.offsetTop - this.top;
+    this.diffBottom = e.clientY + this.offsetTop - this.bottom;
+    this.directionFromHandle((e.target as HTMLElement).classList);
+  }
+
+  private callStart(e: MouseEvent | KeyboardEvent): void {
+    const options = this.gridster.options();
+    if (options.resizable && options.resizable.start) {
+      options.resizable.start(this.gridsterItem.item(), this.gridsterItem, e as MouseEvent);
+    }
+  }
+
+  /** the start of a resize, with the pointer or the keyboard */
+  private startResizing(): void {
+    const $options = this.gridster.$options();
+    this.gridsterItem.renderer.addClass(this.gridsterItem.el, 'gridster-item-resizing');
+    this.gridsterItem.isResizing.set(true);
+    this.left = this.gridsterItem.left;
+    this.top = this.gridsterItem.top;
     this.width = this.gridsterItem.width;
     this.height = this.gridsterItem.height;
     this.bottom = this.gridsterItem.top + this.gridsterItem.height;
@@ -146,10 +166,6 @@ export class GridsterResizable {
     this.outerMarginBottom = $options.outerMarginBottom;
     this.outerMarginLeft = $options.outerMarginLeft;
     this.setOffsets();
-    this.diffLeft = e.clientX + this.offsetLeft - this.left;
-    this.diffRight = e.clientX + this.offsetLeft - this.right;
-    this.diffTop = e.clientY + this.offsetTop - this.top;
-    this.diffBottom = e.clientY + this.offsetTop - this.bottom;
     this.minHeight = this.gridster.positionYToPixels(this.gridsterItem.$item().minItemRows || $options.minItemRows) - this.margin;
     this.minWidth = this.gridster.positionXToPixels(this.gridsterItem.$item().minItemCols || $options.minItemCols) - this.margin;
     this.gridster.movingItem = this.gridsterItem.$item();
@@ -160,9 +176,11 @@ export class GridsterResizable {
     this.hasRatio = !!($options.itemAspectRatio || this.gridsterItem.$item().itemAspectRatio);
     this.itemBackup = { x: 0, y: 0, cols: 0, rows: 0 };
     this.gridster.updateGrid();
+  }
 
-    const { classList } = e.target as HTMLElement;
-
+  /** the edges the pressed handle moves */
+  private directionFromHandle(classList: DOMTokenList): void {
+    const $options = this.gridster.$options();
     if (classList.contains('handle-n')) {
       this.resizeEventScrollType.north = true;
       this.directionFunction = this.handleNorth;
@@ -267,6 +285,11 @@ export class GridsterResizable {
     e.preventDefault();
     cancelScroll();
     this.removeDragListeners();
+    this.endResize(e, true, this.makeResize, this.cancelResize);
+  };
+
+  /** the end of a resize, with the pointer or the keyboard: keeps it as the stop callback decides, or undoes it */
+  private endResize(e: Event | null, keep: boolean, done: () => void, undone: () => void): void {
     this.gridster.dragInProgress = false;
     this.resizeEventScrollType = {
       west: false,
@@ -288,7 +311,9 @@ export class GridsterResizable {
         this.gridster.previewStyle();
       }
     });
-    if (options.resizable && options.resizable.stop) {
+    if (!keep) {
+      undone();
+    } else if (options.resizable && options.resizable.stop) {
       // no other drag or resize starts until the callback decides: its late decision would end that one
       const gridster = this.gridster;
       const settle = (then: () => void) => (): void => {
@@ -300,16 +325,137 @@ export class GridsterResizable {
       gridster.dropPending = true;
       let decision: unknown;
       try {
-        decision = options.resizable.stop(this.gridsterItem.item(), this.gridsterItem, e);
+        decision = options.resizable.stop(this.gridsterItem.item(), this.gridsterItem, e as MouseEvent);
       } catch (error) {
-        settle(this.cancelResize)();
+        settle(undone)();
         throw error;
       }
-      Promise.resolve(decision).then(settle(this.makeResize), settle(this.cancelResize));
+      Promise.resolve(decision).then(settle(done), settle(undone));
     } else {
-      this.makeResize();
+      done();
     }
-  };
+  }
+
+  /** the axes along which the keyboard resizes the item: those of its end edges that a handle can move */
+  keyboardAxes(): { x: boolean; y: boolean } {
+    const handles = this.gridsterItem.getResizableHandles();
+    const endOnLeft = this.gridster.$options().dirType === DirTypes.RTL;
+    return {
+      x: endOnLeft ? !!(handles.w || handles.nw || handles.sw) : !!(handles.e || handles.ne || handles.se),
+      y: !!(handles.s || handles.se || handles.sw)
+    };
+  }
+
+  get keyboardActive(): boolean {
+    return this.keyboard;
+  }
+
+  keyboardStart(e: KeyboardEvent): void {
+    this.callStart(e);
+    this.keyboard = true;
+    const { el, renderer } = this.gridsterItem;
+    // tabbing away or leaving the window ends the resize, as releasing the pointer does; an item taken out of
+    // the page loses focus too: its resize is undone then, see destroy()
+    this.keyboardListeners = [
+      renderer.listen(el, 'focusout', (event: FocusEvent) => this.keyboardStop(event, el.isConnected)),
+      renderer.listen('window', 'blur', (event: FocusEvent) => this.keyboardStop(event, true))
+    ];
+    this.startResizing();
+    this.gridsterItem.keyboard.announce('resizeStart');
+  }
+
+  /**
+   * Moves the end edges of the item by a cell: the right one on the screen for a positive x, the left one in a
+   * right-to-left grid, and the bottom one. As far as a pointer reaches: the grid grows by a cell at its edge
+   * along an axis it scrolls, else the item stays in the grid as it is.
+   */
+  keyboardStep(x: number, y: number): void {
+    if (!this.push || !this.pushResize) {
+      return;
+    }
+    const $options = this.gridster.$options();
+    const $item = this.gridsterItem.$item();
+    if ($options.dirType === DirTypes.RTL) {
+      x = -x;
+    }
+    const scrolls = GridsterUtils.autoScrollAxes($options);
+    let columns = scrolls.x ? Math.min(this.gridster.columns + 1, $options.maxCols) : this.gridster.columns;
+    let rows = scrolls.y ? Math.min(this.gridster.rows + 1, $options.maxRows) : this.gridster.rows;
+    if ($options.enableBoundaryControl) {
+      // the visible grid, as for the pointer: see getNewEastPosition() and getNewSouthPosition()
+      const box = this.gridster.el.getBoundingClientRect();
+      const right = box.right - box.left - 2 * (this.outerMarginRight ?? this.margin);
+      const bottom = box.bottom - box.top - 2 * (this.outerMarginBottom ?? this.margin);
+      const end = $options.pushItems ? 0 : this.margin;
+      columns = Math.min(columns, this.gridster.pixelsToPositionX(right + end, Math.ceil, true));
+      rows = Math.min(rows, this.gridster.pixelsToPositionY(bottom + end, Math.ceil, true));
+    }
+    // only the edges a handle can move: the screen side of the end edge is the left one in a right-to-left grid
+    const axes = this.keyboardAxes();
+    x = axes.x ? x : 0;
+    y = axes.y ? y : 0;
+    // a step grows the item up to the limit, or shrinks it; the other axis stays as it is
+    const grow = (size: number, step: number, start: number, limit: number): number =>
+      step > 0 ? (start + size + step <= limit ? size + step : size) : Math.max(1, size + step);
+    let cols = grow($item.cols, x, $item.x, columns);
+    let height = grow($item.rows, y, $item.y, rows);
+    const ratio = $item.itemAspectRatio || $options.itemAspectRatio;
+    if (ratio && (x || y)) {
+      // the next size along the step that keeps the ratio, as the pointer reaches by jumping cells
+      const sign = x || y;
+      cols = $item.cols;
+      height = $item.rows;
+      for (let next = $item.rows + sign; next >= 1 && (sign < 0 || $item.y + next <= rows); next += sign) {
+        const width = next * ratio;
+        if (Math.abs(width - Math.round(width)) < 1e-9 && width >= 1) {
+          if (sign < 0 || $item.x + width <= columns) {
+            cols = Math.round(width);
+            height = next;
+          }
+          break;
+        }
+      }
+    }
+    if (cols !== $item.cols || height !== $item.rows) {
+      this.makeItemBackup();
+      this.resizeEventScrollType = { west: false, east: cols !== $item.cols, north: false, south: height !== $item.rows };
+      $item.cols = cols;
+      $item.rows = height;
+      this.width = this.gridster.positionXToPixels(cols) - this.margin;
+      this.height = this.gridster.positionYToPixels(height) - this.margin;
+      // the size keeps the ratio already: its pixels would not give it back
+      this.check(y ? this.pushResize.fromNorth : this.pushResize.fromWest, false);
+      this.resizeEventScrollType = { west: false, east: false, north: false, south: false };
+    }
+    // the size the item has now: the step may not have been possible, or the aspect ratio changed it
+    this.width = this.gridster.positionXToPixels($item.cols) - this.margin;
+    this.height = this.gridster.positionYToPixels($item.rows) - this.margin;
+    this.right = this.left + this.width;
+    this.bottom = this.top + this.height;
+    this.setItemWidth(this.width);
+    this.setItemHeight(this.height);
+    this.gridster.updateGrid();
+    this.gridsterItem.el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    this.gridsterItem.keyboard.announce('resize');
+  }
+
+  /** keeps the new size, or puts the item back as it was; no event when the keyboard resize is turned off */
+  keyboardStop(e: Event | null, keep: boolean): void {
+    if (!this.keyboard || !this.gridster) {
+      return;
+    }
+    this.keyboard = false;
+    this.removeDragListeners();
+    const done = (): void => {
+      this.makeResize();
+      this.gridsterItem.keyboard.announce('resizeEnd');
+    };
+    const undone = (): void => {
+      this.cancelResize();
+      this.gridsterItem.keyboard.announce('resizeCancel');
+    };
+    this.endResize(e, keep, done, undone);
+  }
 
   /** scroll offset of the grid's content, mirrored in RTL like the pointer: see GridsterUtils.contentOffset */
   private setOffsets(): void {
@@ -350,6 +496,8 @@ export class GridsterResizable {
   }
 
   private removeDragListeners(): void {
+    this.keyboardListeners.forEach(remove => remove());
+    this.keyboardListeners = [];
     this.scrollListener?.();
     this.scrollListener = null;
     this.mousemove?.();
@@ -412,12 +560,12 @@ export class GridsterResizable {
     this.directionFunction = null;
   };
 
-  private check = (direction: string): boolean => {
+  private check = (direction: string, enforceRatio = true): boolean => {
     if (!this.push || !this.pushResize) {
       return false;
     }
 
-    if (this.hasRatio) {
+    if (this.hasRatio && enforceRatio) {
       this.enforceAspectRatio();
     }
     this.pushResize.pushItems(direction);

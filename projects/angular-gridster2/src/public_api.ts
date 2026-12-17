@@ -4,7 +4,7 @@
 
 export { Gridster } from './lib/gridster';
 export { GridType, DisplayGrid, CompactType, DirTypes } from './lib/gridsterConfig';
-export type { GridsterApi, GridsterConfig, Draggable, KeyboardDragAction, Resizable, PushDirections } from './lib/gridsterConfig';
+export type { GridsterApi, GridsterConfig, Draggable, KeyboardAction, Resizable, PushDirections } from './lib/gridsterConfig';
 export { GridsterConfigService } from './lib/gridsterConfig.constant';
 export { GridsterCompact } from './lib/gridsterCompact';
 export { GridsterItem } from './lib/gridsterItem';

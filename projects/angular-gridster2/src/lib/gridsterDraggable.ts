@@ -1,29 +1,15 @@
 import { ChangeDetectorRef, NgZone } from '@angular/core';
 
 import { Gridster } from './gridster';
-import { DirTypes, GridType } from './gridsterConfig';
-import type { KeyboardDragAction } from './gridsterConfig';
+import { DirTypes } from './gridsterConfig';
 import { GridsterItem } from './gridsterItem';
+import type { KeyboardInteraction } from './gridsterKeyboard';
 import { GridsterPush } from './gridsterPush';
 import { cancelScroll, pushedPointer, scroll, updateScrollPush } from './gridsterScroll';
 import { GridsterSwap } from './gridsterSwap';
 import { GridsterUtils } from './gridsterUtils';
 
 const GRIDSTER_ITEM_RESIZABLE_HANDLER_CLASS = 'gridster-item-resizable-handler';
-
-function defaultAnnouncement(action: KeyboardDragAction, item: { x: number; y: number }): string {
-  const cell = `column ${item.x + 1}, row ${item.y + 1}`;
-  switch (action) {
-    case 'grab':
-      return `Grabbed at ${cell}. Use the arrow keys to move, Space or Enter to drop, Escape to cancel.`;
-    case 'move':
-      return `Moved to ${cell}.`;
-    case 'drop':
-      return `Dropped at ${cell}.`;
-    default:
-      return `Move cancelled, back at ${cell}.`;
-  }
-}
 
 enum Direction {
   UP = 'UP',
@@ -32,7 +18,7 @@ enum Direction {
   RIGHT = 'RIGHT'
 }
 
-export class GridsterDraggable {
+export class GridsterDraggable implements KeyboardInteraction {
   lastMouse = {
     clientX: 0,
     clientY: 0
@@ -71,16 +57,12 @@ export class GridsterDraggable {
   touchcancel: () => void;
   mousedown: () => void;
   touchstart: () => void;
-  /** listens to the keys of the item, see toggleKeyboard() */
-  keydown: (() => void) | null = null;
   /** the item is moved with the keyboard, see keyboardStart() */
   private keyboard = false;
   /** the cell the arrow keys moved the item to: it can be ahead of the item, where the item cannot go */
   private keyboardCell = { x: 0, y: 0 };
   /** listeners of a keyboard drag, it drops when the item loses focus */
   private keyboardListeners: (() => void)[] = [];
-  /** the tabindex the item got from the keyboard drag, and not from the app */
-  private ownTabindex = false;
   push: GridsterPush;
   swap: GridsterSwap;
   path: { x: number; y: number }[] = [];
@@ -350,16 +332,6 @@ export class GridsterDraggable {
     this.mousedown?.();
     this.touchstart?.();
     this.mousedown = this.touchstart = null!;
-    this.removeKeydown();
-  }
-
-  private removeKeydown(): void {
-    this.keydown?.();
-    this.keydown = null;
-    if (this.ownTabindex && this.gridsterItem) {
-      this.gridsterItem.renderer.removeAttribute(this.gridsterItem.el, 'tabindex');
-      this.ownTabindex = false;
-    }
   }
 
   private removeDragListeners(): void {
@@ -508,58 +480,13 @@ export class GridsterDraggable {
       this.mousedown();
       this.touchstart();
     }
-    this.toggleKeyboard(enableDrag && !!this.gridster.$options().draggable.keyboard);
   }
 
-  /** an item that can be dragged with the keyboard can be focused, and listens to its keys */
-  private toggleKeyboard(enable: boolean): void {
-    const { el, renderer } = this.gridsterItem;
-    if (enable && !this.keydown) {
-      this.keydown = renderer.listen(el, 'keydown', this.onKeydown);
-      if (!el.hasAttribute('tabindex')) {
-        renderer.setAttribute(el, 'tabindex', '0');
-        this.ownTabindex = true;
-      }
-    } else if (!enable && this.keydown) {
-      if (this.keyboard) {
-        this.keyboardStop(null, false);
-      }
-      this.removeKeydown();
-    }
+  get keyboardActive(): boolean {
+    return this.keyboard;
   }
 
-  /**
-   * Space or Enter grabs the focused item and drops it, the arrow keys move it by a cell, Escape puts it back
-   * where it was. Keys pressed in the content of the item are its own.
-   */
-  onKeydown = (e: KeyboardEvent): void => {
-    if (e.target !== this.gridsterItem.el || e.altKey || e.ctrlKey || e.metaKey) {
-      return;
-    }
-    const key = e.key;
-    if (!this.keyboard) {
-      if ((key === ' ' || key === 'Enter') && !e.repeat && !this.gridster.dragInProgress && !this.gridster.dropPending) {
-        e.preventDefault();
-        e.stopPropagation();
-        this.keyboardStart(e);
-      }
-      return;
-    }
-    const moves: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-    if (key === ' ' || key === 'Enter' || key === 'Escape') {
-      if (!e.repeat) {
-        this.keyboardStop(e, key !== 'Escape');
-      }
-    } else if (moves[key]) {
-      this.keyboardMove(moves[key][0], moves[key][1]);
-    } else {
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-  };
-
-  private keyboardStart(e: KeyboardEvent): void {
+  keyboardStart(e: KeyboardEvent): void {
     this.callStart(e);
     this.keyboard = true;
     const { el, renderer } = this.gridsterItem;
@@ -572,7 +499,7 @@ export class GridsterDraggable {
     this.startMoving();
     const $item = this.gridsterItem.$item();
     this.keyboardCell = { x: $item.x, y: $item.y };
-    this.announce('grab');
+    this.gridsterItem.keyboard.announce('grab');
   }
 
   /**
@@ -580,7 +507,7 @@ export class GridsterDraggable {
    * moves as under a pointer, from cell to cell inside the grid: over an item it cannot push, the preview stays
    * where it can go, and the next key can reach the free cell past it.
    */
-  private keyboardMove(x: number, y: number): void {
+  keyboardStep(x: number, y: number): void {
     const $options = this.gridster.$options();
     const $item = this.gridsterItem.$item();
     if ($options.dirType === DirTypes.RTL) {
@@ -588,7 +515,7 @@ export class GridsterDraggable {
     }
     // as far as a pointer reaches: the grid grows by a cell at its edge along an axis it scrolls, else the
     // item stays in the grid as it is
-    const scrolls = this.autoScrolls();
+    const scrolls = GridsterUtils.autoScrollAxes(this.gridster.$options());
     const columns = scrolls.x ? Math.min(this.gridster.columns + 1, $options.maxCols) : this.gridster.columns;
     const rows = scrolls.y ? Math.min(this.gridster.rows + 1, $options.maxRows) : this.gridster.rows;
     const cell = this.keyboardCell;
@@ -607,7 +534,7 @@ export class GridsterDraggable {
     this.calculateItemPosition();
     this.gridster.updateGrid();
     this.gridsterItem.el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-    this.announce('move');
+    this.gridsterItem.keyboard.announce('move');
   }
 
   private cellLeft(x: number): number {
@@ -619,7 +546,7 @@ export class GridsterDraggable {
   }
 
   /** drops the item where it is, or puts it back where it was; no event when the keyboard drag is turned off */
-  private keyboardStop(e: Event | null, drop: boolean): void {
+  keyboardStop(e: Event | null, drop: boolean): void {
     if (!this.keyboard || !this.gridster) {
       return;
     }
@@ -629,28 +556,17 @@ export class GridsterDraggable {
     this.releaseMovingItem();
     const done = (): void => {
       this.makeDrag();
-      this.announce('drop');
+      this.gridsterItem.keyboard.announce('drop');
     };
     const undone = (): void => {
       this.cancelDrag();
-      this.announce('cancel');
+      this.gridsterItem.keyboard.announce('cancel');
     };
     if (drop) {
       this.callStop(e, done, undone);
     } else {
       undone();
     }
-  }
-
-  /** tells a screen reader where the item is */
-  private announce(action: KeyboardDragAction): void {
-    if (!this.gridster) {
-      return;
-    }
-    const $item = this.gridsterItem.$item();
-    const place = { x: $item.x, y: $item.y };
-    const message = this.gridster.$options().draggable.keyboardAnnouncement;
-    this.gridster.announcement.set(message ? message(action, this.gridsterItem.item(), place) : defaultAnnouncement(action, place));
   }
 
   dragStartDelay = (e: MouseEvent): void => {
@@ -737,7 +653,7 @@ export class GridsterDraggable {
     const $options = this.gridster.$options();
     const el = this.gridster.el;
     const outer = (value: number | null): number => ($options.outerMargin ? (value ?? this.margin) : 0);
-    const { x: autoScrollsX, y: autoScrollsY } = this.autoScrolls();
+    const { x: autoScrollsX, y: autoScrollsY } = GridsterUtils.autoScrollAxes(this.gridster.$options());
     // scrollLeft is negative in a right-to-left grid, where left is measured from the right edge
     const minLeft = autoScrollsX ? 0 : Math.abs(el.scrollLeft);
     const minTop = autoScrollsY ? 0 : el.scrollTop;
@@ -749,23 +665,6 @@ export class GridsterDraggable {
       : minTop + el.clientHeight - outer(this.outerMarginTop) - outer(this.outerMarginBottom);
     this.left = Math.max(minLeft, Math.min(this.left, limitX - this.width));
     this.top = Math.max(minTop, Math.min(this.top, limitY - this.height));
-  }
-
-  /** the axes along which a drag at the edge scrolls the grid and extends it */
-  private autoScrolls(): { x: boolean; y: boolean } {
-    const $options = this.gridster.$options();
-    const type = $options.gridType;
-    // a grid that sets its own size grows with its content and never scrolls
-    return {
-      x:
-        !$options.setGridSize &&
-        !$options.disableScrollHorizontal &&
-        (type === GridType.Fixed || type === GridType.ScrollHorizontal || type === GridType.HorizontalFixed),
-      y:
-        !$options.setGridSize &&
-        !$options.disableScrollVertical &&
-        (type === GridType.Fixed || type === GridType.ScrollVertical || type === GridType.VerticalFixed)
-    };
   }
 
   private resetLastMouse(e?: MouseEvent): void {

@@ -572,6 +572,7 @@ export class Gridster implements OnInit, OnDestroy {
       widget.setSize();
       widget.drag.toggle();
       widget.resize.toggle();
+      widget.keyboard.toggle();
     }
 
     this.resize$.next();

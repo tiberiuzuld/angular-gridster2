@@ -27,7 +27,8 @@ class KeyboardGrid {
     minRows: 4,
     maxRows: 4,
     pushItems: true,
-    draggable: { enabled: true, keyboard: true }
+    draggable: { enabled: true, keyboard: true },
+    resizable: { enabled: true, keyboard: true }
   });
   items: GridsterItemConfig[] = [];
 }
@@ -37,7 +38,12 @@ let fixture: ComponentFixture<KeyboardGrid>;
 function setup(items: GridsterItemConfig[], options: GridsterConfig = {}): Gridster {
   fixture = TestBed.createComponent(KeyboardGrid);
   fixture.componentInstance.items = items;
-  fixture.componentInstance.options.update(own => ({ ...own, ...options, draggable: { ...own.draggable, ...options.draggable } }));
+  fixture.componentInstance.options.update(own => ({
+    ...own,
+    ...options,
+    draggable: { ...own.draggable, ...options.draggable },
+    resizable: { ...own.resizable, ...options.resizable }
+  }));
   fixture.detectChanges();
   const grid: Gridster = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
   grid.api.calculateLayout();
@@ -46,7 +52,11 @@ function setup(items: GridsterItemConfig[], options: GridsterConfig = {}): Grids
 }
 
 function turnKeyboardOff(): void {
-  fixture.componentInstance.options.update(options => ({ ...options, draggable: { ...options.draggable, keyboard: false } }));
+  fixture.componentInstance.options.update(options => ({
+    ...options,
+    draggable: { ...options.draggable, keyboard: false },
+    resizable: { ...options.resizable, keyboard: false }
+  }));
   fixture.detectChanges();
 }
 
@@ -66,7 +76,7 @@ describe('dragging with the keyboard', () => {
     const grid = setup([
       { x: 0, y: 0, cols: 1, rows: 1 },
       { x: 1, y: 0, cols: 1, rows: 1, tabindex: '-1' },
-      { x: 2, y: 0, cols: 1, rows: 1, dragEnabled: false }
+      { x: 2, y: 0, cols: 1, rows: 1, dragEnabled: false, resizeEnabled: false }
     ]);
     const [own, app, fixed] = grid.grid.map(item => item.el);
     expect(own.getAttribute('tabindex')).toBe('0');
@@ -200,7 +210,7 @@ describe('dragging with the keyboard', () => {
     const keyboardAnnouncement = (action: string, item: GridsterItemConfig, place: { x: number; y: number }) =>
       `${item['title']} ${action} ${place.x} ${place.y}`;
     const stop = vi.fn(() => Promise.reject(new Error('no')));
-    const grid = setup([{ x: 0, y: 0, cols: 1, rows: 1, title: 'Sales' }], { draggable: { keyboardAnnouncement, stop } });
+    const grid = setup([{ x: 0, y: 0, cols: 1, rows: 1, title: 'Sales' }], { keyboardAnnouncement, draggable: { stop } });
     const item = grid.grid[0];
     press(item.el, ' ');
     expect(announcer()).toBe('Sales grab 0 0');
@@ -287,7 +297,7 @@ describe('dragging with the keyboard', () => {
     // a listener's error goes to the error handler of the app: call the handler itself
     const enter = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
     Object.defineProperty(enter, 'target', { value: moved.el });
-    expect(() => moved.drag.onKeydown(enter)).toThrow('no');
+    expect(() => moved.keyboard.onKeydown(enter)).toThrow('no');
     expect(grid.dropPending).toBe(false);
     expect(moved.$item()).toMatchObject({ x: 0, y: 0 });
     expect(other.$item()).toMatchObject({ x: 1, y: 0 });
@@ -464,5 +474,236 @@ describe('dragging with the keyboard', () => {
     expect(grid.dragInProgress).toBe(false);
     expect(grid.movingItem).toBeNull();
     expect(grid.grid[0].$item()).toMatchObject({ x: 1, y: 0 });
+  });
+});
+
+describe('resizing with the keyboard', () => {
+  it('starts with Shift and Space, moves the end edges by a cell with the arrow keys and keeps the size with Enter', () => {
+    const start = vi.fn();
+    const changed = vi.fn();
+    const grid = setup([{ x: 1, y: 1, cols: 1, rows: 1 }], { resizable: { start }, itemChangeCallback: changed });
+    const item = grid.grid[0];
+    const begin = press(item.el, ' ', { shiftKey: true });
+    expect(begin.defaultPrevented).toBe(true);
+    expect(grid.dragInProgress).toBe(true);
+    expect(item.el.classList).toContain('gridster-item-resizing');
+    expect(item.el.classList).not.toContain('gridster-item-moving');
+    expect(start).toHaveBeenCalledWith(item.item(), item, begin);
+    expect(announcer()).toBe('Resizing, 1 column by 1 row. Use the arrow keys to resize, Space or Enter to finish, Escape to cancel.');
+
+    press(item.el, 'ArrowRight');
+    press(item.el, 'ArrowRight');
+    press(item.el, 'ArrowDown');
+    expect(item.$item()).toMatchObject({ x: 1, y: 1, cols: 3, rows: 2 });
+    expect(item.el.style.width).toBe('300px');
+    expect(item.el.style.height).toBe('200px');
+    expect(announcer()).toBe('3 columns by 2 rows.');
+    press(item.el, 'ArrowLeft');
+    expect(item.$item().cols).toBe(2);
+
+    press(item.el, 'Enter');
+    expect(grid.dragInProgress).toBe(false);
+    expect(item.item()).toMatchObject({ x: 1, y: 1, cols: 2, rows: 2 });
+    expect(changed).toHaveBeenCalledOnce();
+    expect(announcer()).toBe('Resized to 2 columns by 2 rows.');
+  });
+
+  it('pushes the items in the way, and puts everything back on Escape', () => {
+    const grid = setup([
+      { x: 0, y: 0, cols: 1, rows: 1 },
+      { x: 1, y: 0, cols: 1, rows: 1 }
+    ]);
+    const [resized, other] = grid.grid;
+    press(resized.el, 'Enter', { shiftKey: true });
+    press(resized.el, 'ArrowRight');
+    expect(resized.$item().cols).toBe(2);
+    expect(other.$item().x).toBe(2);
+    press(resized.el, 'Escape');
+    expect(grid.dragInProgress).toBe(false);
+    expect(resized.$item()).toMatchObject({ x: 0, y: 0, cols: 1, rows: 1 });
+    expect(other.$item()).toMatchObject({ x: 1, y: 0 });
+    expect(announcer()).toBe('Resize cancelled, back to 1 column by 1 row.');
+  });
+
+  it('keeps the size inside the limits of the item and of the grid', () => {
+    const grid = setup([{ x: 2, y: 0, cols: 1, rows: 1, maxItemRows: 2 }], { disableScrollHorizontal: true, maxCols: 100 });
+    const item = grid.grid[0];
+    press(item.el, ' ', { shiftKey: true });
+    press(item.el, 'ArrowLeft');
+    expect(item.$item().cols).toBe(1);
+    for (let i = 0; i < 4; i++) {
+      press(item.el, 'ArrowRight');
+      press(item.el, 'ArrowDown');
+    }
+    expect(item.$item()).toMatchObject({ cols: 2, rows: 2 });
+    expect(item.el.style.height).toBe('200px');
+    press(item.el, 'Escape');
+  });
+
+  it('moves the left edge on the screen in a right-to-left grid', () => {
+    const grid = setup([{ x: 0, y: 0, cols: 1, rows: 1 }], { dirType: DirTypes.RTL });
+    const item = grid.grid[0];
+    press(item.el, ' ', { shiftKey: true });
+    press(item.el, 'ArrowLeft');
+    expect(item.$item().cols).toBe(2);
+    press(item.el, 'ArrowRight');
+    expect(item.$item().cols).toBe(1);
+    press(item.el, 'Escape');
+  });
+
+  it('keeps the aspect ratio of the item', () => {
+    const grid = setup([{ x: 0, y: 0, cols: 1, rows: 1, itemAspectRatio: 1 }]);
+    const item = grid.grid[0];
+    press(item.el, ' ', { shiftKey: true });
+    press(item.el, 'ArrowRight');
+    expect(item.$item()).toMatchObject({ cols: 2, rows: 2 });
+    press(item.el, 'Enter');
+    expect(item.item()).toMatchObject({ cols: 2, rows: 2 });
+  });
+
+  it('keeps the width of an item at the edge of the visible grid while it grows taller, with the boundary control', () => {
+    const grid = setup([{ x: 2, y: 0, cols: 2, rows: 1 }], {
+      margin: 10,
+      outerMargin: false,
+      enableBoundaryControl: true,
+      disableScrollHorizontal: true,
+      maxCols: 100
+    });
+    // four columns of 110px, less the margin after the last one
+    const width = 4 * grid.curColWidth - 10;
+    grid.el.getBoundingClientRect = () => ({ left: 0, top: 0, right: width, bottom: 1000, width, height: 1000 }) as DOMRect;
+    const item = grid.grid[0];
+    press(item.el, ' ', { shiftKey: true });
+    press(item.el, 'ArrowDown');
+    expect(item.$item()).toMatchObject({ cols: 2, rows: 2 });
+    press(item.el, 'ArrowRight');
+    expect(item.$item()).toMatchObject({ cols: 2, rows: 2 });
+    press(item.el, 'ArrowLeft');
+    expect(item.$item().cols).toBe(1);
+    press(item.el, 'ArrowRight');
+    expect(item.$item().cols).toBe(2);
+    press(item.el, 'Escape');
+  });
+
+  it('steps to the next size that keeps an aspect ratio other than 1', () => {
+    const grid = setup([{ x: 0, y: 0, cols: 2, rows: 1, itemAspectRatio: 2 }]);
+    const item = grid.grid[0];
+    press(item.el, ' ', { shiftKey: true });
+    press(item.el, 'ArrowRight');
+    expect(item.$item()).toMatchObject({ cols: 4, rows: 2 });
+    press(item.el, 'ArrowRight');
+    expect(item.$item()).toMatchObject({ cols: 4, rows: 2 });
+    press(item.el, 'ArrowUp');
+    expect(item.$item()).toMatchObject({ cols: 2, rows: 1 });
+    press(item.el, 'Escape');
+  });
+
+  it('moves only the edges a resize handle can move', () => {
+    const grid = setup([{ x: 0, y: 0, cols: 1, rows: 1, resizableHandles: { e: false, ne: false, se: false } }]);
+    const item = grid.grid[0];
+    press(item.el, ' ', { shiftKey: true });
+    press(item.el, 'ArrowRight');
+    press(item.el, 'ArrowDown');
+    expect(item.$item()).toMatchObject({ cols: 1, rows: 2 });
+    press(item.el, 'Escape');
+
+    // in a right-to-left grid the end edge is on the left: its handles are the west ones
+    const rtl = setup([{ x: 0, y: 0, cols: 1, rows: 1, resizableHandles: { w: false, nw: false, sw: false } }], { dirType: DirTypes.RTL });
+    const mirrored = rtl.grid[0];
+    press(mirrored.el, ' ', { shiftKey: true });
+    press(mirrored.el, 'ArrowLeft');
+    press(mirrored.el, 'ArrowDown');
+    expect(mirrored.$item()).toMatchObject({ cols: 1, rows: 2 });
+    press(mirrored.el, 'Escape');
+
+    const none = setup([{ x: 0, y: 0, cols: 1, rows: 1, resizableHandles: { e: false, ne: false, se: false, s: false, sw: false } }], {
+      draggable: { keyboard: false }
+    });
+    expect(none.grid[0].el.hasAttribute('tabindex')).toBe(false);
+    expect(press(none.grid[0].el, ' ', { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(none.dragInProgress).toBe(false);
+  });
+
+  it('resizes only with its own option, and drags only with its own', () => {
+    const grid = setup([{ x: 0, y: 0, cols: 1, rows: 1 }], { draggable: { keyboard: false } });
+    const item = grid.grid[0];
+    expect(item.el.getAttribute('tabindex')).toBe('0');
+    expect(press(item.el, ' ').defaultPrevented).toBe(false);
+    expect(grid.dragInProgress).toBe(false);
+    press(item.el, ' ', { shiftKey: true });
+    expect(item.el.classList).toContain('gridster-item-resizing');
+    press(item.el, 'Escape');
+
+    const other = setup([{ x: 0, y: 0, cols: 1, rows: 1 }], { resizable: { keyboard: false } });
+    const dragged = other.grid[0];
+    expect(press(dragged.el, ' ', { shiftKey: true }).defaultPrevented).toBe(false);
+    expect(other.dragInProgress).toBe(false);
+  });
+
+  it('keeps the size when the item loses focus, and undoes it when the item is taken out of the page', () => {
+    const grid = setup([
+      { x: 0, y: 0, cols: 1, rows: 1 },
+      { x: 1, y: 0, cols: 1, rows: 1 }
+    ]);
+    const [resized, other] = grid.grid;
+    press(resized.el, ' ', { shiftKey: true });
+    press(resized.el, 'ArrowDown');
+    resized.el.dispatchEvent(new FocusEvent('focusout'));
+    expect(grid.dragInProgress).toBe(false);
+    expect(resized.item().rows).toBe(2);
+
+    press(resized.el, ' ', { shiftKey: true });
+    press(resized.el, 'ArrowRight');
+    expect(other.$item().x).toBe(2);
+    const parent = resized.el.parentNode!;
+    const next = resized.el.nextSibling;
+    resized.el.remove();
+    resized.el.dispatchEvent(new FocusEvent('focusout'));
+    parent.insertBefore(resized.el, next);
+    expect(resized.$item().cols).toBe(1);
+    expect(other.$item().x).toBe(1);
+  });
+
+  it('puts the item back when the keyboard resize is turned off during it, or the item is removed', () => {
+    const grid = setup([
+      { x: 0, y: 0, cols: 1, rows: 1 },
+      { x: 1, y: 0, cols: 1, rows: 1 }
+    ]);
+    const item = grid.grid[0];
+    press(item.el, ' ', { shiftKey: true });
+    press(item.el, 'ArrowDown');
+    turnKeyboardOff();
+    expect(grid.dragInProgress).toBe(false);
+    expect(item.$item()).toMatchObject({ rows: 1 });
+    expect(item.el.hasAttribute('tabindex')).toBe(false);
+
+    const again = setup([
+      { x: 0, y: 0, cols: 1, rows: 1 },
+      { x: 1, y: 0, cols: 1, rows: 1 }
+    ]);
+    press(again.grid[0].el, ' ', { shiftKey: true });
+    press(again.grid[0].el, 'ArrowRight');
+    fixture.componentInstance.items = [fixture.componentInstance.items[1]];
+    fixture.detectChanges();
+    expect(again.dragInProgress).toBe(false);
+    expect(again.movingItem).toBeNull();
+    expect(again.grid[0].$item()).toMatchObject({ x: 1, y: 0 });
+  });
+
+  it('puts the item back when the stop callback refuses the new size', async () => {
+    const stop = vi.fn(() => Promise.reject(new Error('no')));
+    const grid = setup([{ x: 0, y: 0, cols: 1, rows: 1 }], { resizable: { stop } });
+    const item = grid.grid[0];
+    press(item.el, ' ', { shiftKey: true });
+    press(item.el, 'ArrowRight');
+    press(item.el, 'Enter');
+    expect(grid.dropPending).toBe(true);
+    expect(press(item.el, ' ').defaultPrevented).toBe(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(grid.dropPending).toBe(false);
+    expect(item.$item().cols).toBe(1);
+    expect(item.item().cols).toBe(1);
+    expect(announcer()).toBe('Resize cancelled, back to 1 column by 1 row.');
   });
 });

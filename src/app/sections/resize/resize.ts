@@ -33,6 +33,7 @@ export class Resize {
     resizable: {
       delayStart: 0,
       enabled: true,
+      keyboard: true,
       start: Resize.eventStart,
       stop: Resize.eventStop,
       handles: {

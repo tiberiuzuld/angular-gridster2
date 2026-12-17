@@ -109,6 +109,11 @@ export type GridsterConfig = {
   scrollSpeed?: number;
   /** while dragging or resizing at an edge, also scroll the page and the scrolling containers of the grid */
   scrollContainers?: boolean;
+  /**
+   * the text a screen reader reads as an item is moved or resized with the keyboard, in place of the English
+   * one; place is where the item is now and its size
+   */
+  keyboardAnnouncement?: (action: KeyboardAction, item: GridsterItemConfig, place: { x: number; y: number; cols: number; rows: number }) => string;
   initCallback?: (gridster: Gridster, gridsterApi: GridsterApi) => void;
   destroyCallback?: (gridster: Gridster) => void;
   gridSizeChangedCallback?: (gridster: Gridster) => void;
@@ -173,15 +178,15 @@ export type Draggable = DragBase & {
   dropOverItemsCallback?: (source: GridsterItemConfig, target: GridsterItemConfig, grid?: Gridster) => void;
   /** a focused item is grabbed and dropped with Space or Enter, moved by a cell with the arrow keys, put back with Escape */
   keyboard?: boolean;
-  /** the text a screen reader reads as an item is moved with the keyboard, in place of the English one; place is where the item is now */
-  keyboardAnnouncement?: (action: KeyboardDragAction, item: GridsterItemConfig, place: { x: number; y: number }) => string;
 };
 
-/** what happened to an item moved with the keyboard */
-export type KeyboardDragAction = 'grab' | 'move' | 'drop' | 'cancel';
+/** what happened to an item moved or resized with the keyboard */
+export type KeyboardAction = 'grab' | 'move' | 'drop' | 'cancel' | 'resizeStart' | 'resize' | 'resizeEnd' | 'resizeCancel';
 
 export type Resizable = DragBase & {
   handles?: ResizableHandles;
+  /** Shift with Space or Enter starts resizing the focused item, the arrow keys move its end edges by a cell, Space or Enter ends, Escape cancels */
+  keyboard?: boolean;
 };
 
 export type PushDirections = {

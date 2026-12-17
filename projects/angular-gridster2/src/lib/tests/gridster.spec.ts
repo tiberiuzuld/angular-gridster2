@@ -210,7 +210,7 @@ describe('gridster component', () => {
 
   describe('size limits of loaded items', () => {
     /** what the grid calls on its items when it lays out */
-    const layoutStubs = () => ({ setSize: vi.fn(), drag: { toggle: vi.fn() }, resize: { toggle: vi.fn() } });
+    const layoutStubs = () => ({ setSize: vi.fn(), drag: { toggle: vi.fn() }, resize: { toggle: vi.fn() }, keyboard: { toggle: vi.fn() } });
 
     function add(config: Record<string, unknown>, options: Record<string, unknown> = {}) {
       gridsterComponent.grid.length = 0;
@@ -498,7 +498,8 @@ describe('size of the grid element', () => {
       $item: () => ({ x: 0, y: 0, cols: 1, rows: 10 }),
       setSize: vi.fn(),
       drag: { toggle: vi.fn() },
-      resize: { toggle: vi.fn() }
+      resize: { toggle: vi.fn() },
+      keyboard: { toggle: vi.fn() }
     });
 
     it('keeps the space of the scrollbar, so the grid stays at the smaller width', async () => {
