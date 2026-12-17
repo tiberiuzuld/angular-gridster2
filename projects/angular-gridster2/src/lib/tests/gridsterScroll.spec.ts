@@ -41,6 +41,17 @@ describe('gridsterScroll', () => {
     vi.restoreAllMocks();
   });
 
+  it('does not scroll along the axis a drag does not move along', () => {
+    const base = makeGridster(30);
+    const gridster = { ...base, $options: () => ({ ...base.$options(), draggable: { axis: 'x' } }) };
+    // the item top edge is in the sensitivity zone, as above
+    scroll(gridster as never, 0, 35, 100, 100, { clientX: 50, clientY: 35 } as MouseEvent, { clientX: 50, clientY: 36 }, vi.fn());
+    expect(frames).toHaveLength(0);
+    // a resize scrolls as before
+    scroll(gridster as never, 0, 35, 100, 100, { clientX: 50, clientY: 35 } as MouseEvent, { clientX: 50, clientY: 36 }, vi.fn(), true);
+    expect(frames).toHaveLength(1);
+  });
+
   it('scrolls the remaining distance to the very top and then stops', () => {
     const gridster = makeGridster(30);
     const calculate = vi.fn();
@@ -478,6 +489,15 @@ describe('gridsterScroll', () => {
 
     it('does not scroll the containers without scrollContainers', () => {
       const gridster = setupGrid({ scrollContainers: false });
+      move(gridster, 395);
+      for (let i = 0; i < 5 && frames.length; i++) {
+        runFrames(i * 40);
+      }
+      expect(container.scrollTop).toBe(0);
+    });
+
+    it('does not scroll the containers along the axis a drag does not move along', () => {
+      const gridster = setupGrid({ draggable: { axis: 'x' } });
       move(gridster, 395);
       for (let i = 0; i < 5 && frames.length; i++) {
         runFrames(i * 40);

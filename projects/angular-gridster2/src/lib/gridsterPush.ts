@@ -24,6 +24,8 @@ export class GridsterPush {
     fromSouth: [this.tryNorth, this.tryEast, this.tryWest]
   };
   private iteration = 0;
+  /** where each pushed item was last reported to be, see report() */
+  private readonly shown = new Map<GridsterItem, { x: number; y: number }>();
   private previous?: { x: number; y: number };
   private readonly activePushes = new Set<GridsterItem>();
 
@@ -58,6 +60,7 @@ export class GridsterPush {
       this.pushedItemsOrder = [];
       this.pushedItemsTemp = [];
       this.pushedItemsTempPath = [];
+      this.report();
       return pushed;
     } else {
       return false;
@@ -83,6 +86,9 @@ export class GridsterPush {
     }
     this.pushedItems = [];
     this.pushedItemsPath = [];
+    // back to their own places
+    this.report();
+    this.shown.clear();
   }
 
   setPushedItems(): void {
@@ -93,8 +99,11 @@ export class GridsterPush {
       pushedItem = this.pushedItems[i];
       pushedItem.checkItemChanges(pushedItem.$item(), pushedItem.item());
     }
+    // an item the drop sends back, as one its new place is not valid for
+    this.report();
     this.pushedItems = [];
     this.pushedItemsPath = [];
+    this.shown.clear();
   }
 
   checkPushBack(): void {
@@ -107,6 +116,42 @@ export class GridsterPush {
     }
     if (change) {
       this.checkPushBack();
+    } else {
+      this.report();
+    }
+  }
+
+  /**
+   * An item pushes an item that can be dragged, or that says it can be pushed: an item that cannot be dragged
+   * stays in place, unless pushEnabled says otherwise. A grid that turns dragging off still pushes on resize (#507)
+   */
+  static canBePushed(item: GridsterItem): boolean {
+    const $item = item.$item();
+    return $item.pushEnabled ?? $item.dragEnabled !== false;
+  }
+
+  /** tells the app about each item that shows at another place since the last report, see GridsterItem.pushed() */
+  private report(): void {
+    if (!this.gridster) {
+      return;
+    }
+    const moved: [GridsterItem, { x: number; y: number }][] = [];
+    for (const item of new Set([...this.pushedItems, ...this.shown.keys()])) {
+      if (!this.gridster.grid.includes(item)) {
+        // taken away during the drag
+        continue;
+      }
+      const $item = item.$item();
+      const last = this.shown.get(item) ?? { x: item.item().x || 0, y: item.item().y || 0 };
+      if ($item.x !== last.x || $item.y !== last.y) {
+        const place = { x: $item.x, y: $item.y };
+        this.shown.set(item, place);
+        moved.push([item, { ...place }]);
+      }
+    }
+    // the drag runs outside the zone: one change detection for all the items of this step, and none without a push
+    if (moved.length) {
+      this.gridster.zone.run(() => moved.forEach(([item, place]) => item.pushed(place)));
     }
   }
 
@@ -137,9 +182,8 @@ export class GridsterPush {
     const start = this.pushedItemsOrder.length;
     this.activePushes.add(gridsterItem);
     for (const itemCollision of conflicts) {
-      // The dragged item and its active push chain already occupy their target cells. An item that cannot
-      // be dragged on its own stays in place; a grid that turns dragging off still pushes on resize (#507)
-      if (this.activePushes.has(itemCollision) || itemCollision.$item().dragEnabled === false) {
+      // The dragged item and its active push chain already occupy their target cells, see canBePushed()
+      if (this.activePushes.has(itemCollision) || !GridsterPush.canBePushed(itemCollision)) {
         makePush = false;
         break;
       }

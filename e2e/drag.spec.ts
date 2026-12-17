@@ -415,3 +415,48 @@ test('#831: Tab goes through the items in the order of the grid, also after a dr
   seen = await tabs();
   check('and Tab follows the new place of the item', JSON.stringify(seen) === '[2,3,1]', seen);
 });
+
+for (const [name, extra] of [
+  ['pushing', { pushItems: true, swap: false }],
+  ['swapping', { pushItems: false, swap: true }]
+] as const) {
+  test(`#893: in a scrollVertical grid, item 1 goes below item 6 by ${name}`, async ({ page }) => {
+    await setup(
+      page,
+      fixedGrid({ gridType: 'scrollVertical', minCols: 6, maxCols: 6, minRows: 1, maxRows: 100, displayGrid: 'none', ...extra }),
+      [1, 2, 3, 4, 5, 6].map(id => ({ id, x: ((id - 1) % 3) * 2, y: Math.floor((id - 1) / 3) * 2, cols: 2, rows: 2 })),
+      '',
+      { height: '500px' }
+    );
+    const p = await press(page, 1);
+    // down and right, to the free cells under item 6
+    for (let k = 1; k <= 8; k++) {
+      await page.mouse.move(p.x + k * 55, p.y + k * 55, { steps: 4 });
+      await page.waitForTimeout(100);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const list = await items(page);
+    const one = list.find(i => i.id === 1)!;
+    const six = list.find(i => i.id === 6)!;
+    check('item 1 is below item 6', one.y >= six.y + six.rows && one.x === 2, { one, six });
+    check('no overlap', !overlaps(list).length, overlaps(list));
+  });
+}
+
+test('#480: draggable.axis keeps a drag with the mouse to one axis', async ({ page }) => {
+  await setup(page, fixedGrid({ draggable: { enabled: true, delayStart: 0, ignoreContent: false, axis: 'y' } }), [
+    { id: 1, x: 1, y: 0, cols: 1, rows: 1 }
+  ]);
+  const p = await press(page, 1);
+  await page.mouse.move(p.x + 230, p.y + 230, { steps: 10 });
+  const during = await item(page, 1);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const dropped = await item(page, 1);
+  check('the item follows the pointer only up and down', Math.abs(during.rect.left - (p.x - 18)) < 2 && during.rect.top > p.y + 150, {
+    rect: during.rect,
+    p
+  });
+  check('it drops two rows down in its own column', dropped.x === 1 && dropped.y === 2, dropped);
+});

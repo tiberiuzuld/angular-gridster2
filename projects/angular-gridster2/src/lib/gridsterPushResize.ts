@@ -87,7 +87,9 @@ export class GridsterPushResize {
       gridsterItemCollision &&
       gridsterItemCollision !== true &&
       gridsterItemCollision !== this.gridsterItem &&
-      gridsterItemCollision.canBeResized()
+      gridsterItemCollision.canBeResized() &&
+      // only an item that says so: one that cannot be dragged has always been made smaller
+      gridsterItemCollision.$item().pushEnabled !== false
     ) {
       if (this.tryPattern[direction].call(this, gridsterItemCollision, gridsterItem, direction)) {
         return true;

@@ -4,6 +4,7 @@ import { MatButton, MatIconButton, MatMiniFabButton } from '@angular/material/bu
 import { MatCheckbox } from '@angular/material/checkbox';
 import { MatIcon } from '@angular/material/icon';
 import { MatFormField, MatInput, MatLabel } from '@angular/material/input';
+import { MatOption, MatSelect } from '@angular/material/select';
 
 import { DisplayGrid, Gridster, GridsterConfig, GridsterItem, GridsterItemConfig, GridType } from 'angular-gridster2';
 import { MarkdownComponent } from 'ngx-markdown';
@@ -24,7 +25,9 @@ import { MarkdownComponent } from 'ngx-markdown';
     MatLabel,
     MatInput,
     MatMiniFabButton,
-    MatIconButton
+    MatIconButton,
+    MatSelect,
+    MatOption
   ]
 })
 export class Drag {

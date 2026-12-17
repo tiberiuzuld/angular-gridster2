@@ -52,7 +52,8 @@ export const GridsterConfigService: GridsterConfig = {
   initCallback: undefined, // callback to call when the grid is initialized, before its first layout: cell sizes are not known yet. Arguments: gridsterComponent, gridsterApi
   destroyCallback: undefined, // callback to call after grid has destroyed. Arguments: gridsterComponent
   gridSizeChangedCallback: undefined, // callback to call after grid has changed size. Arguments: gridsterComponent
-  itemChangeCallback: undefined, // callback to call for each item when is changes x, y, rows, cols.
+  itemChangeCallback: undefined, // callback to call for each item when is changes x, y, rows, cols, with where it was before.
+  itemPushCallback: undefined, // callback for each item a drag or a resize pushes to another place, while it goes on.
   // Arguments: gridsterItem, gridsterItemComponent
   itemResizeCallback: undefined, // callback to call for each item when width/height changes.
   // Arguments: gridsterItem, gridsterItemComponent
@@ -88,6 +89,8 @@ export const GridsterConfigService: GridsterConfig = {
     dropOverItems: false, // enable drop items on top other item
     dropOverItemsCallback: undefined, // callback on drop over another item
     // Arguments: source, target, gridComponent
+    axis: undefined, // 'x' to move only across, 'y' only up and down
+    movingClass: true, // the class gridster-item-moving on the dragged item
     keyboard: false // a focused item is grabbed and dropped with Space or Enter, moved with the arrow keys, put back with Escape
   },
   resizable: {

@@ -44,6 +44,12 @@ export class GridsterDraggable implements KeyboardInteraction {
   positionX: number;
   positionY: number;
   positionXBackup: number;
+  /** the cell the drag started from: the place on the axis it does not move along, see Draggable.axis */
+  private startCell = { x: 0, y: 0 };
+  private collisionCell = { x: 0, y: 0 };
+  /** the drag set the transition of the item, see Draggable.movingClass: an inline one of the app stays */
+  private setTransition = false;
+  private appTransition = '';
   positionYBackup: number;
   enabled: boolean;
   mousemove: () => void;
@@ -146,7 +152,14 @@ export class GridsterDraggable implements KeyboardInteraction {
   /** the start of a drag, with the pointer or the keyboard */
   private startMoving(): void {
     const $options = this.gridster.$options();
-    this.gridsterItem.renderer.addClass(this.gridsterItem.el, 'gridster-item-moving');
+    if ($options.draggable.movingClass !== false) {
+      this.gridsterItem.renderer.addClass(this.gridsterItem.el, 'gridster-item-moving');
+    } else {
+      // what the class does for the item itself: it follows the pointer with no transition
+      this.appTransition = this.gridsterItem.el.style.transition;
+      this.gridsterItem.renderer.setStyle(this.gridsterItem.el, 'transition', 'none');
+      this.setTransition = true;
+    }
     this.gridsterItem.isMoving.set(true);
     this.margin = $options.margin;
     this.outerMarginTop = $options.outerMarginTop;
@@ -156,10 +169,12 @@ export class GridsterDraggable implements KeyboardInteraction {
     this.setOffsets();
     this.left = this.gridsterItem.left - this.margin;
     this.top = this.gridsterItem.top - this.margin;
+    this.startCell = { x: this.gridsterItem.$item().x, y: this.gridsterItem.$item().y };
     this.width = this.gridsterItem.width;
     this.height = this.gridsterItem.height;
     this.gridster.movingItem = this.gridsterItem.$item();
     this.gridster.previewStyle(true);
+    this.collision = false;
     this.push = new GridsterPush(this.gridsterItem, true);
     this.swap = new GridsterSwap(this.gridsterItem);
     this.gridster.dragInProgress = true;
@@ -177,10 +192,16 @@ export class GridsterDraggable implements KeyboardInteraction {
       e.preventDefault();
     }
     GridsterUtils.checkTouchEvent(e);
-    this.pointer = { clientX: e.clientX, clientY: e.clientY };
+    // along one axis the pointer does not scroll or grow the grid along the other, see keepAxis()
+    const axis = this.gridster.$options().draggable.axis;
+    const pointer = {
+      clientX: axis === 'y' ? this.originalClientX : e.clientX,
+      clientY: axis === 'x' ? this.originalClientY : e.clientY
+    };
+    this.pointer = pointer;
 
     // get the directions of the mouse event
-    const directions = this.getDirections(e);
+    const directions = this.getDirections(pointer as MouseEvent);
 
     // do not change item location when there is no direction to go
     if (directions.length) {
@@ -189,9 +210,9 @@ export class GridsterDraggable implements KeyboardInteraction {
       // move the item first: whether to scroll depends on where this move puts it, and judging by the
       // previous position missed the move that reached the edge, so the grid only scrolled after another one
       // past the pointer while it stays at the end of the content, see pushedPointer()
-      updateScrollPush(this.gridster, e);
-      this.placeAfterScroll(pushedPointer(e));
-      scroll(this.gridster, this.left, this.top, this.width, this.height, e, previousMouse, this.placeAfterScroll);
+      updateScrollPush(this.gridster, pointer);
+      this.placeAfterScroll(pushedPointer(pointer));
+      scroll(this.gridster, this.left, this.top, this.width, this.height, pointer as MouseEvent, previousMouse, this.placeAfterScroll);
     }
   };
 
@@ -234,6 +255,8 @@ export class GridsterDraggable implements KeyboardInteraction {
     if (this.gridster.$options().enableBoundaryControl) {
       this.keepInsideGrid();
     }
+    // after the limit to the grid, which could move it along the axis it does not move along
+    this.keepAxis();
     this.calculateItemPosition();
     this.lastMouse.clientX = e.clientX;
     this.lastMouse.clientY = e.clientY;
@@ -307,6 +330,15 @@ export class GridsterDraggable implements KeyboardInteraction {
   /** the end of a drag, with the pointer or the keyboard, before it is kept or undone */
   private stopMoving(): void {
     this.gridsterItem.renderer.removeClass(this.gridsterItem.el, 'gridster-item-moving');
+    if (this.setTransition) {
+      // the inline transition of the app, if it had one
+      if (this.appTransition) {
+        this.gridsterItem.renderer.setStyle(this.gridsterItem.el, 'transition', this.appTransition);
+      } else {
+        this.gridsterItem.renderer.removeStyle(this.gridsterItem.el, 'transition');
+      }
+      this.setTransition = false;
+    }
     this.gridsterItem.isMoving.set(false);
     this.gridster.dragInProgress = false;
     this.gridster.updateGrid();
@@ -362,6 +394,8 @@ export class GridsterDraggable implements KeyboardInteraction {
   }
 
   cancelDrag = (): void => {
+    // a click after it is no drop over the item this drag was over
+    this.collision = false;
     this.gridsterItem.$item().x = this.gridsterItem.item().x || 0;
     this.gridsterItem.$item().y = this.gridsterItem.item().y || 0;
     this.positionX = this.positionXBackup = this.gridsterItem.$item().x;
@@ -385,15 +419,26 @@ export class GridsterDraggable implements KeyboardInteraction {
 
   makeDrag = (): void => {
     const options = this.gridster.options();
-    if (
-      this.gridster.$options().draggable.dropOverItems &&
-      options.draggable &&
-      options.draggable.dropOverItemsCallback &&
-      this.collision &&
-      this.collision !== true &&
-      this.collision.$item()
-    ) {
-      options.draggable.dropOverItemsCallback(this.gridsterItem.item(), this.collision.item(), this.gridster);
+    const target = this.collision;
+    if (this.gridster.$options().draggable.dropOverItems && options.draggable?.dropOverItemsCallback && target && target !== true && target.$item()) {
+      const $item = this.gridsterItem.$item();
+      const layers = [this.gridsterItem.item().layerIndex, target.item().layerIndex];
+      options.draggable.dropOverItemsCallback(this.gridsterItem.item(), target.item(), this.gridster);
+      if (this.gridsterItem.item().layerIndex !== layers[0] || target.item().layerIndex !== layers[1]) {
+        // the callback put the items on other layers: the item goes to the place it was dropped on, if that is free now
+        this.gridsterItem.layerChanged();
+        target.layerChanged();
+        const kept = { x: $item.x, y: $item.y };
+        $item.x = this.collisionCell.x;
+        $item.y = this.collisionCell.y;
+        if (this.gridster.checkCollision($item)) {
+          $item.x = kept.x;
+          $item.y = kept.y;
+        } else {
+          // the items pushed to make room at the place it left go back where they can
+          this.push?.checkPushBack();
+        }
+      }
     }
     this.collision = false;
     this.gridsterItem.setSize();
@@ -447,6 +492,8 @@ export class GridsterDraggable implements KeyboardInteraction {
       this.swap.swapItems();
       this.collision = this.gridster.checkCollision($item);
       if (this.collision) {
+        // the cell the item would take over the other one, see makeDrag()
+        this.collisionCell = { x: $item.x, y: $item.y };
         $item.x = this.positionXBackup;
         $item.y = this.positionYBackup;
         if ($options.draggable.dropOverItems && this.collision !== true && this.collision.$item()) {
@@ -510,6 +557,11 @@ export class GridsterDraggable implements KeyboardInteraction {
   keyboardStep(x: number, y: number): void {
     const $options = this.gridster.$options();
     const $item = this.gridsterItem.$item();
+    if ($options.draggable.axis === 'y') {
+      x = 0;
+    } else if ($options.draggable.axis === 'x') {
+      y = 0;
+    }
     if ($options.dirType === DirTypes.RTL) {
       x = -x;
     }
@@ -531,10 +583,26 @@ export class GridsterDraggable implements KeyboardInteraction {
       this.left = this.cellLeft(cell.x);
       this.top = this.cellTop(cell.y);
     }
+    this.keepAxis();
     this.calculateItemPosition();
     this.gridster.updateGrid();
     this.gridsterItem.el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     this.gridsterItem.keyboard.announce('move');
+  }
+
+  /**
+   * Along one axis (Draggable.axis): the other stays in the cell the drag started from, as a pointer places it
+   * there (see dragStart()), also after the cells change size during the drag
+   */
+  private keepAxis(): void {
+    const axis = this.gridster.$options().draggable.axis;
+    if (axis === 'y') {
+      this.left = this.gridster.positionXToPixels(this.startCell.x);
+      this.keyboardCell.x = this.startCell.x;
+    } else if (axis === 'x') {
+      this.top = this.gridster.positionYToPixels(this.startCell.y);
+      this.keyboardCell.y = this.startCell.y;
+    }
   }
 
   private cellLeft(x: number): number {

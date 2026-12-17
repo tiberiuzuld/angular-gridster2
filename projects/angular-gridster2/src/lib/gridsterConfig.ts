@@ -1,6 +1,6 @@
 import { Gridster } from './gridster';
 import { GridsterItem } from './gridsterItem';
-import { GridsterItemConfig, ResizableHandles } from './gridsterItemConfig';
+import { GridsterItemConfig, GridsterItemPlace, ResizableHandles } from './gridsterItemConfig';
 
 export type gridTypes = 'fit' | 'scrollVertical' | 'scrollHorizontal' | 'fixed' | 'verticalFixed' | 'horizontalFixed';
 export type displayGrids = 'always' | 'onDrag&Resize' | 'none';
@@ -119,7 +119,13 @@ export type GridsterConfig = {
   initCallback?: (gridster: Gridster, gridsterApi: GridsterApi) => void;
   destroyCallback?: (gridster: Gridster) => void;
   gridSizeChangedCallback?: (gridster: Gridster) => void;
-  itemChangeCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem) => void;
+  /** previous: where the item was and its size, before this change */
+  itemChangeCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem, previous: GridsterItemPlace) => void;
+  /**
+   * an item pushed to another place (pushItems) by a drag or a resize, while it goes on: place is where it shows
+   * now. Also when it goes back. Not the items pushResizeItems makes smaller
+   */
+  itemPushCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem, place: { x: number; y: number }) => void;
   itemResizeCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem) => void;
   itemInitCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem) => void;
   itemRemovedCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem) => void;
@@ -179,7 +185,16 @@ export type Draggable = DragBase & {
   ignoreContent?: boolean;
   dragHandleClass?: string;
   dropOverItems?: boolean;
+  /**
+   * a drop over another item, with dropOverItems. When the callback puts the items on other layers (layerIndex
+   * with allowMultiLayer, set on the objects it gets) and that frees the place the item was dropped on, the item
+   * goes there
+   */
   dropOverItemsCallback?: (source: GridsterItemConfig, target: GridsterItemConfig, grid?: Gridster) => void;
+  /** the item moves only across ('x') or only up and down ('y'); both when undefined */
+  axis?: 'x' | 'y';
+  /** the class gridster-item-moving on the dragged item; without it a large item has no style to calculate again for its content */
+  movingClass?: boolean;
   /** a focused item is grabbed and dropped with Space or Enter, moved by a cell with the arrow keys, put back with Escape */
   keyboard?: boolean;
 };

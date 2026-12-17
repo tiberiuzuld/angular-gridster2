@@ -16,7 +16,9 @@ function createDraggable(options: Record<string, unknown> = {}): GridsterDraggab
   const renderer = {
     addClass: vi.fn(),
     listen: vi.fn(() => removeListener),
-    removeClass: vi.fn()
+    removeClass: vi.fn(),
+    setStyle: vi.fn(),
+    removeStyle: vi.fn()
   };
   const item = { cols: 1, rows: 1, x: 0, y: 0 };
   const gridster = {
@@ -27,6 +29,7 @@ function createDraggable(options: Record<string, unknown> = {}): GridsterDraggab
       outerMarginLeft: null,
       outerMarginRight: null,
       outerMarginTop: null,
+      draggable: {},
       ...options
     }),
     dragInProgress: false,
@@ -79,6 +82,8 @@ describe('GridsterDraggable', () => {
     const renderer = {
       addClass: vi.fn(),
       removeClass: vi.fn(),
+      setStyle: vi.fn(),
+      removeStyle: vi.fn(),
       listen: vi.fn((target: unknown, eventName: string, callback: (event: MouseEvent) => void) => {
         if (target === 'document' && eventName === 'contextmenu') {
           contextMenuCallback = callback;
@@ -381,6 +386,49 @@ describe('GridsterDraggable', () => {
 
   describe('boundary control', () => {
     /** a 100x100 item dragged to a position in a grid that shows 500x400 and has 110px cells */
+    it('scrolls and grows the grid along one axis only from the pointer along it', () => {
+      const draggable = createDraggable({ draggable: { axis: 'y' } });
+      const gridster = (draggable as unknown as DraggableWithPrivate).gridster as unknown as Record<string, unknown>;
+      gridster['positionXToPixels'] = (x: number) => x * 110;
+      draggable.calculateItemPosition = vi.fn();
+      draggable.dragStart(new MouseEvent('mousedown', { button: 0, clientX: 150, clientY: 150 }));
+      draggable.dragMove(new MouseEvent('mousemove', { clientX: 900, clientY: 300, cancelable: true }));
+      expect((draggable as unknown as { pointer: unknown }).pointer).toEqual({ clientX: 150, clientY: 300 });
+    });
+
+    it('keeps a drag along one axis in its column also where the limit to the grid would move it', () => {
+      const draggable = createDraggable({ draggable: { axis: 'y' }, enableBoundaryControl: true, gridType: 'fixed', maxCols: 20, maxRows: 10 });
+      const gridster = (draggable as unknown as DraggableWithPrivate).gridster as unknown as Record<string, unknown>;
+      const el = gridster['el'] as HTMLElement;
+      Object.defineProperty(el, 'clientWidth', { get: () => 500 });
+      Object.defineProperty(el, 'clientHeight', { get: () => 400 });
+      // scrolled sideways: the column of the item is partly out of view
+      el.scrollLeft = 300;
+      gridster['curColWidth'] = 110;
+      gridster['curRowHeight'] = 110;
+      gridster['positionXToPixels'] = (x: number) => x * 110;
+      gridster['positionYToPixels'] = (y: number) => y * 110;
+      draggable.calculateItemPosition = vi.fn();
+      draggable.dragStart(new MouseEvent('mousedown', { button: 0, clientX: 150, clientY: 150 }));
+      draggable.calculateItemPositionFromMousePosition(new MouseEvent('mousemove', { clientX: 150, clientY: 300 }));
+      expect(draggable.left).toBe(0);
+    });
+
+    it('keeps a drag along one axis in the column it started from, also when the columns change size', () => {
+      const draggable = createDraggable({ draggable: { axis: 'y' } });
+      const gridster = (draggable as unknown as DraggableWithPrivate).gridster as unknown as Record<string, unknown>;
+      const item = (draggable as unknown as { gridsterItem: { $item: () => { x: number } } }).gridsterItem.$item();
+      item.x = 2;
+      gridster['curColWidth'] = 110;
+      gridster['positionXToPixels'] = (x: number) => x * (gridster['curColWidth'] as number);
+      draggable.calculateItemPosition = vi.fn();
+      draggable.dragStart(new MouseEvent('mousedown', { button: 0, clientX: 150, clientY: 150 }));
+      // a scrollbar shows during the drag: the columns get narrower
+      gridster['curColWidth'] = 90;
+      draggable.calculateItemPositionFromMousePosition(new MouseEvent('mousemove', { clientX: 900, clientY: 400 }));
+      expect(draggable.left).toBe(180);
+    });
+
     function dragTo(left: number, top: number, options: Record<string, unknown>): GridsterDraggable {
       const draggable = createDraggable({ enableBoundaryControl: true, gridType: 'fit', maxCols: 20, maxRows: 10, ...options });
       const gridster = (draggable as unknown as DraggableWithPrivate).gridster;

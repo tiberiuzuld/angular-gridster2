@@ -8,7 +8,7 @@ export type { GridsterApi, GridsterConfig, Draggable, KeyboardAction, Resizable,
 export { GridsterConfigService } from './lib/gridsterConfig.constant';
 export { GridsterCompact } from './lib/gridsterCompact';
 export { GridsterItem } from './lib/gridsterItem';
-export type { GridsterItemConfig, ResizableHandles } from './lib/gridsterItemConfig';
+export type { GridsterItemConfig, GridsterItemPlace, ResizableHandles } from './lib/gridsterItemConfig';
 export { GridsterPush } from './lib/gridsterPush';
 export { GridsterPushResize } from './lib/gridsterPushResize';
 export { GridsterSwap } from './lib/gridsterSwap';

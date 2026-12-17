@@ -21,7 +21,7 @@ import {
 import { Gridster } from './gridster';
 import { GridsterDraggable } from './gridsterDraggable';
 import { GridsterItemKeyboard } from './gridsterKeyboard';
-import type { GridsterItemConfig, ResizableHandles } from './gridsterItemConfig';
+import type { GridsterItemConfig, GridsterItemPlace, ResizableHandles } from './gridsterItemConfig';
 import { GridsterResizable } from './gridsterResizable';
 import { GridsterUtils } from './gridsterUtils';
 
@@ -44,6 +44,14 @@ export class GridsterItem implements OnInit, OnDestroy {
   itemChange = output<{
     item: GridsterItemConfig;
     itemComponent: GridsterItem;
+    /** where the item was and its size, before this change */
+    previous: GridsterItemPlace;
+  }>();
+  /** pushed to another place by a drag or a resize, while it goes on; also when it goes back */
+  itemPush = output<{
+    item: GridsterItemConfig;
+    itemComponent: GridsterItem;
+    place: { x: number; y: number };
   }>();
   itemResize = output<{
     item: GridsterItemConfig;
@@ -64,6 +72,7 @@ export class GridsterItem implements OnInit, OnDestroy {
       y: undefined,
       layerIndex: undefined,
       dragEnabled: undefined,
+      pushEnabled: undefined,
       resizeEnabled: undefined,
       compactEnabled: undefined,
       itemAspectRatio: undefined,
@@ -94,10 +103,16 @@ export class GridsterItem implements OnInit, OnDestroy {
   keyboard = new GridsterItemKeyboard(this, this.gridster);
   notPlaced: boolean;
   init: boolean;
+  /** where the app last knew the item to be: the previous place of the next change, see itemChanged() */
+  private reported: GridsterItemPlace | null = null;
   isMoving = signal(false);
   isResizing = signal(false);
 
+  /** a new layerIndex written into the item's object, which its signal does not see, see layerChanged() */
+  private readonly layerVersion = signal(0);
+
   zIndex = computed(() => {
+    this.layerVersion();
     // every layer takes two z-index steps: one for its items at rest and one for the item being moved,
     // so a moving item is above the rest of its own layer and still below the layer above it
     const base = this.getLayerIndex() * 2 + this.gridster.$options().baseLayerIndex;
@@ -109,6 +124,8 @@ export class GridsterItem implements OnInit, OnDestroy {
       this.$item();
       if (this.init) {
         untracked(() => {
+          // the app gives the item a place: the next change is from there
+          this.reported = this.place();
           this.setSize();
           // a new place from the app, with no layout after it
           this.gridster.scheduleOrderItemsInDom();
@@ -122,6 +139,8 @@ export class GridsterItem implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    // the place the app asked for: the grid can change it as it adds the item
+    this.reported = this.place();
     this.gridster.addItem(this);
   }
 
@@ -158,6 +177,7 @@ export class GridsterItem implements OnInit, OnDestroy {
     this.height = height;
     if (!this.init && width > 0 && height > 0) {
       this.init = true;
+      this.reported = this.place();
       if (item.initCallback) {
         item.initCallback(item, this);
       }
@@ -184,10 +204,25 @@ export class GridsterItem implements OnInit, OnDestroy {
   itemChanged(): void {
     const options = this.gridster.options();
     const item = this.item();
+    const previous = this.reported ?? this.place();
+    this.reported = this.place();
     if (options.itemChangeCallback) {
-      options.itemChangeCallback(item, this);
+      options.itemChangeCallback(item, this, previous);
     }
-    this.itemChange.emit({ item, itemComponent: this });
+    this.itemChange.emit({ item, itemComponent: this, previous });
+  }
+
+  /** a drag or a resize pushed the item to another place, or back, see GridsterPush */
+  pushed(place: { x: number; y: number }): void {
+    const item = this.item();
+    this.gridster.options().itemPushCallback?.(item, this, place);
+    this.itemPush.emit({ item, itemComponent: this, place });
+  }
+
+  /** the place and the size of the item in the app's config */
+  private place(): GridsterItemPlace {
+    const item = this.item();
+    return { x: item.x || 0, y: item.y || 0, cols: item.cols || 1, rows: item.rows || 1 };
   }
 
   checkItemChanges(newValue: GridsterItemConfig, oldValue: GridsterItemConfig): void {
@@ -249,6 +284,7 @@ export class GridsterItem implements OnInit, OnDestroy {
     if (layerIndex < topIndex) {
       const targetIndex = offset ? layerIndex + offset : topIndex;
       this.item().layerIndex = this.$item().layerIndex = targetIndex > topIndex ? topIndex : targetIndex;
+      this.layerChanged();
     }
   }
 
@@ -260,7 +296,14 @@ export class GridsterItem implements OnInit, OnDestroy {
     if (layerIndex > 0) {
       const targetIndex = offset ? layerIndex - offset : 0;
       this.item().layerIndex = this.$item().layerIndex = targetIndex < 0 ? 0 : targetIndex;
+      this.layerChanged();
     }
+  }
+
+  /** takes the layerIndex of the item's object, written into it in place, and stacks the item by it */
+  layerChanged(): void {
+    this.$item().layerIndex = this.item().layerIndex;
+    this.layerVersion.update(version => version + 1);
   }
 
   private getLayerIndex(): number {

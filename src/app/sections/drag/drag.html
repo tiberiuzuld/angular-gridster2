@@ -23,6 +23,14 @@
     <mat-checkbox [(ngModel)]="options.scrollContainers" (ngModelChange)="changedOptions()"> Scroll Page And Containers </mat-checkbox>
     <mat-checkbox [(ngModel)]="options.enableBoundaryControl" (ngModelChange)="changedOptions()"> Enable Boundary Control </mat-checkbox>
     <mat-form-field>
+      <mat-label>Axis</mat-label>
+      <mat-select [(ngModel)]="options.draggable.axis" (ngModelChange)="changedOptions()">
+        <mat-option [value]="undefined">Both</mat-option>
+        <mat-option value="x">Across</mat-option>
+        <mat-option value="y">Up And Down</mat-option>
+      </mat-select>
+    </mat-form-field>
+    <mat-form-field>
       <mat-label>Delay Start ms</mat-label>
       <input matInput [(ngModel)]="options.draggable.delayStart" type="number" (ngModelChange)="changedOptions()" />
     </mat-form-field>

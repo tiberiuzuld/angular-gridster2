@@ -85,8 +85,10 @@ export function scroll(
   const tallItem = height > offsetHeight - 2 * scrollSensitivity;
   const wideItem = width > offsetWidth - 2 * scrollSensitivity;
   const rect = tallItem || wideItem ? visibleArea() : null;
+  // a drag along one axis does not scroll along the other, see Draggable.axis
+  const axis = resize ? undefined : $options.draggable?.axis;
 
-  if (!$options.disableScrollVertical) {
+  if (!$options.disableScrollVertical && axis !== 'x') {
     const elemTopOffset = rect && tallItem ? clientY - rect.top : top - offsetTop;
     const elemBottomOffset = rect && tallItem ? rect.bottom - clientY : offsetHeight + offsetTop - top - height;
 
@@ -105,7 +107,7 @@ export function scroll(
     }
   }
 
-  if (!$options.disableScrollHorizontal) {
+  if (!$options.disableScrollHorizontal && axis !== 'y') {
     // left is measured from the start of the grid: from the right edge in RTL
     const pointerFromStart = rect ? (isRTL ? rect.right - clientX : clientX - rect.left) : 0;
     // both on screen: the grid's own pixels differ with the scale option
@@ -129,8 +131,8 @@ export function scroll(
 
   gridsterRef = gridster;
   placeItem = calculateItemPosition;
-  containersY = !$options.disableScrollVertical;
-  containersX = !$options.disableScrollHorizontal;
+  containersY = !$options.disableScrollVertical && axis !== 'x';
+  containersX = !$options.disableScrollHorizontal && axis !== 'y';
   // a scrollSpeed of 0 turns the auto-scroll off, of the containers too
   if ($options.scrollContainers && scrollSpeed > 0) {
     startContainerScroll();
