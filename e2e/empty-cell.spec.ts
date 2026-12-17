@@ -73,3 +73,32 @@ test('empty cell: scrollbar (#894), default item near the edge (#912), minimum s
     check('pressing on the scrollbar does not create an item', !k.length, { scrollbar, calls: k });
   }
 });
+
+test('#1047: the free cells under the mouse are shown, not under an item, a touch or a drag', async ({ page }) => {
+  await setup(page, fixedGrid({ enableEmptyCellHover: true, useTransformPositioning: false }), [{ id: 1, x: 0, y: 0, cols: 1, rows: 1 }]);
+  const hover = page.locator('gridster .gridster-empty-cell-hover');
+  const g = await grid(page);
+  const cell = (x: number, y: number) => ({ x: g.rect.left + 10 + x * 110 + 50, y: g.rect.top + 10 + y * 110 + 50 });
+  let p = cell(2, 1);
+  await page.mouse.move(p.x, p.y);
+  check('a free cell is shown', await hover.isVisible());
+  const box = (await hover.boundingBox())!;
+  check(
+    'on the cell under the mouse',
+    Math.abs(box.x - (g.rect.left + 10 + 220)) < 2 && Math.abs(box.y - (g.rect.top + 10 + 110)) < 2 && Math.abs(box.width - 100) < 2,
+    box
+  );
+  p = cell(0, 0);
+  await page.mouse.move(p.x, p.y);
+  check('not over an item', !(await hover.isVisible()));
+  await page.mouse.down();
+  await page.mouse.move(p.x + 230, p.y + 10, { steps: 8 });
+  check('not during a drag', !(await hover.isVisible()));
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  p = cell(3, 3);
+  await page.mouse.move(p.x, p.y);
+  check('back with the next move', await hover.isVisible());
+  await page.mouse.move(g.rect.right + 50, g.rect.bottom + 50);
+  check('gone when the mouse leaves', !(await hover.isVisible()));
+});

@@ -30,6 +30,7 @@ export class EmptyCell {
   options: GridsterConfig = {
     gridType: GridType.Fit,
     displayGrid: DisplayGrid.Always,
+    enableEmptyCellHover: true,
     enableEmptyCellClick: false,
     enableEmptyCellContextMenu: false,
     enableEmptyCellDrop: false,

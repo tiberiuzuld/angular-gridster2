@@ -11,6 +11,8 @@
 <ng-content />
 
 <gridster-preview class="gridster-preview" />
+<!-- the free cells under the mouse, see enableEmptyCellHover: content marked gridsterEmptyCellHover shows in it -->
+<div #emptyCellHover class="gridster-empty-cell-hover"><ng-content select="[gridsterEmptyCellHover]" /></div>
 @if ($options().draggable.keyboard || $options().resizable.keyboard) {
   <!-- read by screen readers as an item is moved or resized with the keyboard -->
   <div class="gridster-announcer" aria-live="assertive" aria-atomic="true">{{ announcement() }}</div>

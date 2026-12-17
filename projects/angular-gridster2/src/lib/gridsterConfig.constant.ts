@@ -12,6 +12,7 @@ export const GridsterConfigService: GridsterConfig = {
   fixedRowHeight: 250, // fixed row height for gridType: 'fixed'
   keepFixedHeightInMobile: false, // keep the height from fixed gridType in mobile layout
   keepFixedWidthInMobile: false, // keep the width from fixed gridType in mobile layout
+  orderItemsInDom: false, // keep the item elements in the order of the grid, row by row: the order of Tab and of screen readers
   keepOrderInMobile: false, // stack the items in mobile layout row by row, as they are in the grid, instead of in the order of the items in the DOM
   setGridSize: false, // sets grid size depending on content
   compactType: CompactType.None, // compact items: 'none' | 'compactUp' | 'compactLeft' | 'compactUp&Left' | 'compactLeft&Up'
@@ -61,6 +62,7 @@ export const GridsterConfigService: GridsterConfig = {
   // Arguments: gridsterItem, gridsterItemComponent
   itemValidateCallback: undefined, // callback to call to validate item position/size. Return true if valid.
   // Arguments: gridsterItem
+  enableEmptyCellHover: false, // show the free cells under the mouse that a new item would take; style .gridster-empty-cell-hover, add content with the attribute gridsterEmptyCellHover
   enableEmptyCellClick: false, // enable empty cell click events
   enableEmptyCellContextMenu: false, // enable empty cell context menu (right click) events
   enableEmptyCellDrop: false, // enable empty cell drop events

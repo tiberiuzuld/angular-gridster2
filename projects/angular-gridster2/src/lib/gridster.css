@@ -98,3 +98,15 @@ gridster .gridster-announcer {
   white-space: nowrap;
   pointer-events: none;
 }
+
+gridster .gridster-empty-cell-hover {
+  position: absolute;
+  display: none;
+  box-sizing: border-box;
+  background: rgba(0, 0, 0, 0.06);
+  pointer-events: none;
+}
+
+gridster .gridster-empty-cell-hover > * {
+  pointer-events: auto;
+}

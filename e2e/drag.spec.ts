@@ -377,3 +377,41 @@ test('#886: an item is grabbed, moved, dropped and put back with the keyboard, a
   const other = await item(page, 2);
   check('and the other item too', other.x === 1 && other.y === 0, other);
 });
+
+test('#831: Tab goes through the items in the order of the grid, also after a drop', async ({ page }) => {
+  await setup(page, fixedGrid({ orderItemsInDom: true, draggable: { enabled: true, keyboard: true } }), [
+    { id: 3, x: 0, y: 1, cols: 1, rows: 1 },
+    { id: 2, x: 2, y: 0, cols: 1, rows: 1 },
+    { id: 1, x: 0, y: 0, cols: 1, rows: 1 }
+  ]);
+  // the item the focus is in: the demo's items have buttons of their own, which Tab visits too
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement?.closest('gridster-item');
+      return el ? (ng.getComponent(el).item().id as number) : undefined;
+    });
+  const tabs = async (): Promise<(number | undefined)[]> => {
+    await page.locator('gridster-item').first().focus();
+    const seen = [await focused()];
+    for (let i = 0; i < 20 && seen.length < 3; i++) {
+      await page.keyboard.press('Tab');
+      const id = await focused();
+      if (id !== seen[seen.length - 1]) {
+        seen.push(id);
+      }
+    }
+    return seen;
+  };
+  let seen = await tabs();
+  check('Tab follows the rows of the grid', JSON.stringify(seen) === '[1,2,3]', seen);
+
+  await page.locator('gridster-item').first().focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(400);
+  check('the dropped item keeps the focus', (await focused()) === 1, await focused());
+  seen = await tabs();
+  check('and Tab follows the new place of the item', JSON.stringify(seen) === '[2,3,1]', seen);
+});

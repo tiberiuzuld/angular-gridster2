@@ -76,6 +76,8 @@ export type GridsterConfig = {
   keepFixedHeightInMobile?: boolean;
   keepFixedWidthInMobile?: boolean;
   keepOrderInMobile?: boolean;
+  /** keeps the item elements in the order of the grid, row by row: the order of Tab and of screen readers */
+  orderItemsInDom?: boolean;
   setGridSize?: boolean;
   compactType?: compactTypes;
   mobileBreakpoint?: number;
@@ -140,6 +142,8 @@ export type GridsterConfig = {
   disableScrollVertical?: boolean;
   enableBoundaryControl?: boolean;
   enableEmptyCellClick?: boolean;
+  /** shows the free cells under the mouse that a new item would take, in .gridster-empty-cell-hover */
+  enableEmptyCellHover?: boolean;
   enableEmptyCellContextMenu?: boolean;
   enableEmptyCellDrop?: boolean;
   enableEmptyCellDrag?: boolean;

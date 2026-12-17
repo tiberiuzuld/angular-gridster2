@@ -11,6 +11,7 @@
   <markdown [src]="'assets/emptyCell.md'"></markdown>
 </div>
 <div class="options-header">
+  <mat-checkbox [(ngModel)]="options.enableEmptyCellHover" (ngModelChange)="changedOptions()"> Enable hover </mat-checkbox>
   <mat-checkbox [(ngModel)]="options.enableEmptyCellClick" (ngModelChange)="changedOptions()"> Enable click to add </mat-checkbox>
   <mat-checkbox [(ngModel)]="options.enableEmptyCellContextMenu" (ngModelChange)="changedOptions()"> Enable right click to add </mat-checkbox>
   <mat-checkbox [(ngModel)]="options.enableEmptyCellDrop" (ngModelChange)="changedOptions()"> Enable drop to add </mat-checkbox>
@@ -35,6 +36,10 @@
 </div>
 
 <gridster [options]="options">
+  <!-- shown in the free cells under the mouse -->
+  <mat-icon gridsterEmptyCellHover style="position: absolute; inset: 0; margin: auto; pointer-events: none; color: rgba(0, 0, 0, 0.4)">{{
+    options.enableEmptyCellClick ? 'add' : 'crop_free'
+  }}</mat-icon>
   @for (item of dashboard; track item.id) {
     <gridster-item [item]="item">
       <div class="button-holder">

@@ -34,6 +34,7 @@ export class Drag {
     pushItems: true,
     swap: false,
     scrollContainers: true,
+    orderItemsInDom: true,
     draggable: {
       delayStart: 0,
       enabled: true,

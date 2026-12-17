@@ -50,10 +50,19 @@ export class GridsterEmptyCell {
   private dragTouchId: number | null = null;
   removeEmptyCellDragoverListenerFn: (() => void) | null;
   removeDocumentDragendListenerFn: (() => void) | null;
+  /** the listeners of the hover on empty cells, see enableEmptyCellHover */
+  private hoverListeners: (() => void)[] = [];
+  /** the scroll listener, and the root it was added in: the shadow roots around the grid are known once it is attached */
+  private hoverScroll: { root: Node; remove: () => void } | null = null;
+  /** where the mouse is over the grid, while it hovers it with no button pressed */
+  private hoverPointer: Pick<MouseEvent, 'clientX' | 'clientY'> | null = null;
+  /** the free cells shown under the mouse */
+  hoverItem: GridsterItemConfig | null = null;
 
   constructor(private gridster: Gridster) {}
 
   destroy(): void {
+    this.removeHoverListeners();
     this.removeWindowListeners();
     if (this.gridster.previewStyle) {
       this.gridster.previewStyle();
@@ -69,6 +78,23 @@ export class GridsterEmptyCell {
   updateOptions(): void {
     const options = this.gridster.options();
     const $options = this.gridster.$options();
+    // no mouse and no document to listen to in server rendering
+    if ($options.enableEmptyCellHover && !this.hoverListeners.length && this.gridster.isBrowser) {
+      const { el, renderer } = this.gridster;
+      this.gridster.zone.runOutsideAngular(() => {
+        this.hoverListeners = [
+          renderer.listen(el, 'pointermove', this.emptyCellHoverMove),
+          renderer.listen(el, 'pointerleave', this.emptyCellHoverLeave),
+          renderer.listen(el, 'pointerdown', this.emptyCellHoverDown),
+          // a drag from another place on the page sends no pointer events while it is over the grid
+          renderer.listen(el, 'dragenter', this.emptyCellHoverLeave),
+          // into an item: an iframe in it, or content that stops the pointermove, does not tell the grid
+          renderer.listen(el, 'pointerover', this.emptyCellHoverOver)
+        ];
+      });
+    } else if (!$options.enableEmptyCellHover && this.hoverListeners.length) {
+      this.removeHoverListeners();
+    }
     if ($options.enableEmptyCellClick && !this.removeEmptyCellClickListenerFn && options.emptyCellClickCallback) {
       this.removeEmptyCellClickListenerFn = this.gridster.renderer.listen(this.gridster.el, 'click', this.emptyCellClickCb);
       this.removeEmptyCellTouchendListenerFn = this.gridster.renderer.listen(this.gridster.el, 'touchend', this.emptyCellClickCb);
@@ -87,7 +113,12 @@ export class GridsterEmptyCell {
     if ($options.enableEmptyCellDrop && !this.removeEmptyCellDropListenerFn && options.emptyCellDropCallback) {
       this.removeEmptyCellDropListenerFn = this.gridster.renderer.listen(this.gridster.el, 'drop', this.emptyCellDragDrop);
       this.gridster.zone.runOutsideAngular(() => {
-        this.removeEmptyCellDragoverListenerFn = this.gridster.renderer.listen(this.gridster.el, 'dragover', this.emptyCellDragOver);
+        const over = this.gridster.renderer.listen(this.gridster.el, 'dragover', this.emptyCellDragOver);
+        const leave = this.gridster.renderer.listen(this.gridster.el, 'dragleave', this.emptyCellDragLeave);
+        this.removeEmptyCellDragoverListenerFn = () => {
+          over();
+          leave();
+        };
       });
       this.removeDocumentDragendListenerFn = this.gridster.renderer.listen('document', 'dragend', () => {
         this.gridster.movingItem = null;
@@ -120,6 +151,83 @@ export class GridsterEmptyCell {
     }
   }
 
+  private removeHoverListeners(): void {
+    this.hoverListeners.forEach(remove => remove());
+    this.hoverListeners = [];
+    this.hoverScroll?.remove();
+    this.hoverScroll = null;
+    this.hoverPointer = null;
+    this.refreshHover();
+  }
+
+  /** a mouse over the grid with no button pressed: touch and pen have no hover */
+  emptyCellHoverMove = (e: PointerEvent): void => {
+    const root = this.gridster.el.getRootNode();
+    if (this.hoverScroll?.root !== root) {
+      // the grid, the page or a container around it scrolls the cells under a mouse that stays still
+      this.hoverScroll?.remove();
+      this.hoverScroll = { root, remove: GridsterUtils.listenToScroll(this.gridster.el, () => this.refreshHover()) };
+    }
+    // a move in an item: no hover there, also not under an item of another layer
+    const inItem = this.gridster.grid.some(item => item.el.contains(e.target as Node));
+    this.hoverPointer = e.pointerType === 'mouse' && !e.buttons && !inItem ? { clientX: e.clientX, clientY: e.clientY } : null;
+    this.refreshHover();
+  };
+
+  emptyCellHoverOver = (e: PointerEvent): void => {
+    const target = e.target as Node;
+    if (this.gridster.grid.some(item => item.el.contains(target))) {
+      this.emptyCellHoverLeave();
+    }
+  };
+
+  /** a press hides the hover, but not on the content of the app in it, which can take the click */
+  emptyCellHoverDown = (e: PointerEvent): void => {
+    if (!this.gridster.isInEmptyCellHover(e.target as Node)) {
+      this.emptyCellHoverLeave();
+    }
+  };
+
+  emptyCellHoverLeave = (): void => {
+    this.hoverPointer = null;
+    this.refreshHover();
+  };
+
+  /**
+   * Shows the free cells an item added there would take, under the mouse: also after a layout or a scroll
+   * under a mouse that stays where it is. Not during a drag or a resize, in the mobile layout, or over an item.
+   */
+  refreshHover(restyle = false): void {
+    const gridster = this.gridster;
+    if (!gridster) {
+      return;
+    }
+    const pointer = this.hoverPointer;
+    let item: GridsterItemConfig | null = null;
+    const busy = gridster.movingItem || gridster.dragInProgress || gridster.dropPending;
+    if (pointer && gridster.$options().enableEmptyCellHover && !gridster.mobile && !busy && !this.isScrollbarEvent(pointer as MouseEvent)) {
+      const candidate = this.itemAtCell(this.getCellAt(pointer));
+      // free cells of the grid as it is: past its rows or columns the box would add to what it scrolls
+      const inside = candidate.x + candidate.cols <= gridster.columns && candidate.y + candidate.rows <= gridster.rows;
+      // not checkCollision: the app's itemValidateCallback is for a place an item goes to, not for each move of
+      // the mouse. Free on every layer: the hover is not drawn under an item of another layer
+      const taken = gridster.grid.some(other => {
+        const o = other.$item();
+        return o.x < candidate.x + candidate.cols && candidate.x < o.x + o.cols && o.y < candidate.y + candidate.rows && candidate.y < o.y + o.rows;
+      });
+      item = inside && !taken && !gridster.checkGridCollision(candidate) ? candidate : null;
+    }
+    const shown = this.hoverItem;
+    const same =
+      item === shown || (item && shown && item.x === shown.x && item.y === shown.y && item.cols === shown.cols && item.rows === shown.rows);
+    // a layout can change the size of the cells: it styles the same cells again
+    if (same && !restyle) {
+      return;
+    }
+    this.hoverItem = item;
+    gridster.emptyCellHoverStyle(item);
+  }
+
   emptyCellClickCb = (e: MouseEvent): void => {
     if (
       !this.gridster ||
@@ -141,7 +249,12 @@ export class GridsterEmptyCell {
   };
 
   emptyCellContextMenuCb = (e: MouseEvent): void => {
-    if (this.gridster.movingItem || GridsterUtils.checkContentClassForEmptyCellClickEvent(this.gridster, e) || this.isScrollbarEvent(e)) {
+    if (
+      this.gridster.movingItem ||
+      this.gridster.isInEmptyCellHover(e.target as Node) ||
+      GridsterUtils.checkContentClassForEmptyCellClickEvent(this.gridster, e) ||
+      this.isScrollbarEvent(e)
+    ) {
       return;
     }
     e.preventDefault();
@@ -157,8 +270,36 @@ export class GridsterEmptyCell {
     this.gridster.cdRef.markForCheck();
   };
 
+  /**
+   * A drag from outside the page sends no dragend to it: the preview goes when the drag leaves the grid, and
+   * after the drop.
+   */
+  emptyCellDragLeave = (e: DragEvent): void => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && this.gridster.el.contains(to)) {
+      return;
+    }
+    if (!to) {
+      // Safari gives no element the drag goes to: still in the grid while the point is in it
+      // the part of the grid in the window: a drag out of the window leaves at its edge
+      const rect = this.gridster.el.getBoundingClientRect();
+      const view = this.gridster.el.ownerDocument.documentElement;
+      const left = Math.max(rect.left, 0);
+      const top = Math.max(rect.top, 0);
+      const right = Math.min(rect.right, view.clientWidth || rect.right);
+      const bottom = Math.min(rect.bottom, view.clientHeight || rect.bottom);
+      if (e.clientX > left && e.clientX < right && e.clientY > top && e.clientY < bottom) {
+        return;
+      }
+    }
+    this.gridster.movingItem = null;
+    this.gridster.previewStyle();
+  };
+
   emptyCellDragDrop = (e: DragEvent): void => {
     const item = this.getValidItemFromEvent(e);
+    this.gridster.movingItem = null;
+    this.gridster.previewStyle();
     if (!item) {
       return;
     }
@@ -188,6 +329,10 @@ export class GridsterEmptyCell {
   };
 
   emptyCellMouseDown = (e: MouseEvent): void => {
+    if (this.gridster.isInEmptyCellHover(e.target as Node)) {
+      // the content of the app in the hover takes its own press
+      return;
+    }
     if (this.removeWindowTouchcancelListenerFn && this.dragTouchId !== null) {
       // a touch drag goes on: another finger, or a mouse press, does not start another one. Unless its finger
       // is not on the screen anymore: its end did not reach the window, and this touch starts a new drag
@@ -357,14 +502,7 @@ export class GridsterEmptyCell {
       const vertical = getDragRange(oldItem.y, cell.y, $options.minItemRows, $options.emptyCellDragMaxRows, $options.maxRows);
       item = { x: horizontal.start, y: vertical.start, cols: horizontal.size, rows: vertical.size };
     } else {
-      const cols = Math.max($options.defaultItemCols, $options.minItemCols);
-      const rows = Math.max($options.defaultItemRows, $options.minItemRows);
-      item = {
-        x: fitInLimit(cell.x, cols, $options.maxCols),
-        y: fitInLimit(cell.y, rows, $options.maxRows),
-        cols,
-        rows
-      };
+      item = this.itemAtCell(cell);
     }
     if (!$options.enableOccupiedCellDrop && this.gridster.checkCollision(item)) {
       return;
@@ -377,10 +515,27 @@ export class GridsterEmptyCell {
     e.preventDefault();
     e.stopPropagation();
     GridsterUtils.checkTouchEvent(e);
+    return this.getCellAt(e);
+  }
+
+  private getCellAt(pointer: Pick<MouseEvent, 'clientX' | 'clientY'>): { x: number; y: number } {
     const rect = this.gridster.el.getBoundingClientRect();
     return {
-      x: this.gridster.pixelsToPositionX(this.getPixelsX(e, rect), Math.floor, true),
-      y: this.gridster.pixelsToPositionY(this.getPixelsY(e, rect), Math.floor, true)
+      x: this.gridster.pixelsToPositionX(this.getPixelsX(pointer as MouseEvent, rect), Math.floor, true),
+      y: this.gridster.pixelsToPositionY(this.getPixelsY(pointer as MouseEvent, rect), Math.floor, true)
+    };
+  }
+
+  /** the item of the default size that starts on a cell, moved back to end inside the grid */
+  private itemAtCell(cell: { x: number; y: number }): GridsterItemConfig {
+    const $options = this.gridster.$options();
+    const cols = Math.max($options.defaultItemCols, $options.minItemCols);
+    const rows = Math.max($options.defaultItemRows, $options.minItemRows);
+    return {
+      x: fitInLimit(cell.x, cols, $options.maxCols),
+      y: fitInLimit(cell.y, rows, $options.maxRows),
+      cols,
+      rows
     };
   }
 

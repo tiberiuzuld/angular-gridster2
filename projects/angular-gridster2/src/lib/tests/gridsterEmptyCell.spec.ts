@@ -90,6 +90,7 @@ function setup($options: Record<string, unknown> = {}, metrics: ElementMetrics =
     el,
     movingItem: null as GridsterItemConfig | null,
     previewStyle: vi.fn(),
+    isInEmptyCellHover: () => false,
     cdRef: { markForCheck: vi.fn() },
     zone: { run: (fn: () => void) => fn(), runOutsideAngular: (fn: () => void) => fn() },
     renderer: { listen: vi.fn(() => vi.fn()) },

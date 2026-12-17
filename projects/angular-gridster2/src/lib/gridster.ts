@@ -1,4 +1,4 @@
-import { NgStyle } from '@angular/common';
+import { isPlatformBrowser, NgStyle } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -11,6 +11,7 @@ import {
   NgZone,
   OnDestroy,
   OnInit,
+  PLATFORM_ID,
   Renderer2,
   signal,
   viewChild,
@@ -42,6 +43,8 @@ export class Gridster implements OnInit, OnDestroy {
   readonly cdRef = inject(ChangeDetectorRef);
   readonly zone = inject(NgZone);
   readonly elRef = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** not server rendering: there is a document, a focus and a mouse */
+  readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   readonly api: GridsterApi = {
     calculateLayout: () => this.calculateLayout(),
     resize: () => this.onResize(),
@@ -53,6 +56,7 @@ export class Gridster implements OnInit, OnDestroy {
   };
 
   gridsterPreview = viewChild.required(GridsterPreview);
+  private readonly emptyCellHoverEl = viewChild.required<ElementRef<HTMLElement>>('emptyCellHover');
 
   options = input.required<GridsterConfig>();
   $options = computed<GridsterConfigStrict>(() =>
@@ -85,6 +89,13 @@ export class Gridster implements OnInit, OnDestroy {
       this.dragStartColumns = this.columns;
     }
     this._dragInProgress = value;
+    if (value) {
+      // no hover on the free cells while an item moves
+      this.emptyCell?.refreshHover();
+    } else {
+      // the order waited for the end of the drag
+      this.scheduleOrderItemsInDom();
+    }
     if (!value && this.releaseGutterPending) {
       // a layout during the drag left the space kept for the scrollbar, and the drag may end without one: the
       // size check lets go of it, and lays out again for the new width, as for a size change during a drag
@@ -98,7 +109,22 @@ export class Gridster implements OnInit, OnDestroy {
   }
   private _dragInProgress = false;
   /** a drag has ended and waits for the stop callback to keep or undo it: no other drag starts until then */
-  dropPending = false;
+  private _dropPending = false;
+  get dropPending(): boolean {
+    return this._dropPending;
+  }
+  set dropPending(value: boolean) {
+    this._dropPending = value;
+    if (!value) {
+      // the order waited for the decision
+      this.scheduleOrderItemsInDom();
+    }
+  }
+  private orderQueued = false;
+  /** the order after an edit in an item that would move, see orderItemsInDom() */
+  private orderAfterEdit: { el: Element; stop: () => void } | null = null;
+  /** sees the app move the item elements, as when it reorders its list, with no layout after it */
+  private domOrderObserver: MutationObserver | null = null;
   /** what a screen reader reads as an item is moved with the keyboard, see GridsterDraggable.announce() */
   readonly announcement = signal('');
   private dragStartRows = 0;
@@ -358,6 +384,10 @@ export class Gridster implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.destroy$.next();
+    this.domOrderObserver?.disconnect();
+    this.domOrderObserver = null;
+    this.orderAfterEdit?.stop();
+    this.orderAfterEdit = null;
     if (this.windowResize) {
       this.windowResize();
     }
@@ -574,8 +604,164 @@ export class Gridster implements OnInit, OnDestroy {
       widget.resize.toggle();
       widget.keyboard.toggle();
     }
+    this.orderItemsInDom();
+    // the cells under a mouse that stays where it is can be taken or freed by the layout
+    this.emptyCell?.refreshHover(true);
 
     this.resize$.next();
+  }
+
+  /**
+   * Puts the item elements in the order of the grid, row by row: the order of Tab and of screen readers. Only
+   * the elements out of place move, the longest run already in order stays: a move reloads an iframe in the
+   * item and drops its transition, where the browser has no moveBefore. Not during a drag or resize, which
+   * keeps the focus on the item.
+   */
+  orderItemsInDom(): void {
+    const wait = this.orderAfterEdit;
+    const active = wait && Gridster.deepActiveElement();
+    if (wait && (!this.$options().orderItemsInDom || !wait.el.isConnected || !active || !GridsterUtils.containsFlat(wait.el, active))) {
+      // the edit ended with no focusout: its item was taken away while it had the focus, or the option is off
+      wait.stop();
+      this.orderAfterEdit = null;
+    }
+    if (!this.$options().orderItemsInDom || !this.isBrowser) {
+      this.domOrderObserver?.disconnect();
+      this.domOrderObserver = null;
+      return;
+    }
+    if (this.dragInProgress || this.dropPending) {
+      return;
+    }
+    if (!this.domOrderObserver && typeof MutationObserver === 'function') {
+      this.zone.runOutsideAngular(() => {
+        this.domOrderObserver = new MutationObserver(records => {
+          if (records.some(record => record.addedNodes.length)) {
+            this.orderItemsInDom();
+          }
+        });
+      });
+    }
+    const groups = new Map<Node, GridsterItem[]>();
+    for (const item of this.grid) {
+      const parent = item.el.parentNode;
+      if (parent) {
+        groups.set(parent, [...(groups.get(parent) ?? []), item]);
+      }
+    }
+    const layer = (item: GridsterItem): number => item.$item().layerIndex ?? this.$options().defaultLayerIndex ?? 0;
+    for (const [parent, items] of groups) {
+      this.domOrderObserver?.observe(parent, { childList: true });
+      const sorted = items
+        .slice()
+        .sort((a, b) => a.$item().y - b.$item().y || a.$item().x - b.$item().x || layer(a) - layer(b))
+        .map(item => item.el);
+      const rank = new Map<Node, number>(sorted.map((el, i) => [el, i]));
+      const current = Array.from(parent.childNodes).filter(node => rank.has(node)) as Element[];
+      if (sorted.every((el, i) => el === current[i])) {
+        continue;
+      }
+      const stays = Gridster.longestInOrder(current.map(el => rank.get(el)!)).map(i => sorted[i]);
+      const stay = new Set<Element>(stays);
+      const focused = Gridster.deepActiveElement();
+      const move = (parent as Element & { moveBefore?: (node: Node, child: Node | null) => void }).moveBefore;
+      // without moveBefore a move takes the focus away: the app's blur and focus handlers would run in the
+      // middle of an edit in the content of an item. The order waits for a layout after it. The focus on the
+      // item itself, after a keyboard drag, is given back
+      const editing = sorted.find(el => !stay.has(el) && el !== focused && !!focused && GridsterUtils.containsFlat(el, focused));
+      if ((!move || !parent.isConnected) && editing) {
+        if (!this.orderAfterEdit) {
+          const stop = this.renderer.listen(editing, 'focusout', () => {
+            stop();
+            // where the focus goes is known after the event
+            setTimeout(() => {
+              if (this.orderAfterEdit?.stop === stop) {
+                this.orderAfterEdit = null;
+              }
+              this.scheduleOrderItemsInDom();
+            });
+          });
+          this.orderAfterEdit = { el: editing, stop };
+        }
+        continue;
+      }
+      const place = (el: Element, before: Node | null): void => {
+        // moveBefore throws out of the document, where there is no focus or state to keep
+        if (move && parent.isConnected) {
+          // keeps the focus, and the state of the element
+          move.call(parent, el, before);
+        } else {
+          parent.insertBefore(el, before);
+        }
+      };
+      // the ones after the last that stays go after it, in order; each one before it goes before the next
+      // one, which is in its place already
+      const lastStays = rank.get(stays[stays.length - 1])!;
+      let previous: Element = sorted[lastStays];
+      for (let i = lastStays + 1; i < sorted.length; i++) {
+        place(sorted[i], previous.nextSibling);
+        previous = sorted[i];
+      }
+      for (let i = lastStays - 1; i >= 0; i--) {
+        if (!stay.has(sorted[i])) {
+          place(sorted[i], sorted[i + 1]);
+        }
+      }
+      if (focused && focused !== Gridster.deepActiveElement() && focused.isConnected && 'focus' in focused) {
+        (focused as HTMLElement | SVGElement).focus({ preventScroll: true });
+      }
+    }
+    // its own moves are in order already
+    this.domOrderObserver?.takeRecords();
+  }
+
+  /** one order for all the changes of a tick, as when the app gives new places to several items */
+  scheduleOrderItemsInDom(): void {
+    if (this.orderQueued || !this.$options().orderItemsInDom) {
+      return;
+    }
+    this.orderQueued = true;
+    queueMicrotask(() => {
+      this.orderQueued = false;
+      if (this.emptyCell) {
+        this.orderItemsInDom();
+      }
+    });
+  }
+
+  /** the indexes of the longest increasing run of ranks, in order */
+  private static longestInOrder(ranks: number[]): number[] {
+    // patience sorting: the smallest end of a run of each length, and the one before each
+    const ends: number[] = [];
+    const before: number[] = [];
+    ranks.forEach((rank, i) => {
+      let low = 0;
+      let high = ends.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (ranks[ends[mid]] < rank) {
+          low = mid + 1;
+        } else {
+          high = mid;
+        }
+      }
+      before[i] = low > 0 ? ends[low - 1] : -1;
+      ends[low] = i;
+    });
+    const run: number[] = [];
+    for (let i = ends.length ? ends[ends.length - 1] : -1; i >= 0; i = before[i]) {
+      run.unshift(ranks[i]);
+    }
+    return run;
+  }
+
+  /** the focused element, inside the shadow roots it is in */
+  private static deepActiveElement(): Element | null {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) {
+      el = el.shadowRoot.activeElement;
+    }
+    return el;
   }
 
   updateGrid(): void {
@@ -989,6 +1175,21 @@ export class Gridster implements OnInit, OnDestroy {
       }
     }
     return false;
+  }
+
+  isInEmptyCellHover(node: Node | null): boolean {
+    return !!node && this.emptyCellHoverEl().nativeElement.contains(node);
+  }
+
+  /** shows the free cells under the mouse, or hides them, see GridsterEmptyCell.refreshHover() */
+  emptyCellHoverStyle(item: GridsterItemConfig | null): void {
+    const el = this.emptyCellHoverEl().nativeElement;
+    if (item) {
+      this.renderer.setStyle(el, 'display', 'block');
+      this.gridRenderer.updateItem(el, item, this.renderer);
+    } else {
+      this.renderer.setStyle(el, 'display', '');
+    }
   }
 
   previewStyle(drag = false): void {

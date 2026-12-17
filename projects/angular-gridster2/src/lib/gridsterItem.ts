@@ -108,7 +108,13 @@ export class GridsterItem implements OnInit, OnDestroy {
     effect(() => {
       this.$item();
       if (this.init) {
-        untracked(() => this.setSize());
+        untracked(() => {
+          this.setSize();
+          // a new place from the app, with no layout after it
+          this.gridster.scheduleOrderItemsInDom();
+          // the cells it takes now are not free
+          this.gridster.emptyCell?.refreshHover();
+        });
       } else {
         this.gridster.calculateLayout$.next();
       }
