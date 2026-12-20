@@ -14,6 +14,7 @@ import {
   PLATFORM_ID,
   Renderer2,
   signal,
+  Signal,
   untracked,
   viewChild,
   viewChildren,
@@ -971,6 +972,7 @@ export class Gridster implements OnInit, OnDestroy {
   private itemsToRecheck: { itemComponent: GridsterItem; x: number; y: number }[] = [];
 
   addItem(itemComponent: GridsterItem): void {
+    this.forgetPlaces();
     const $item = itemComponent.$item();
     const item = itemComponent.item();
     const $options = this.$options();
@@ -1148,6 +1150,7 @@ export class Gridster implements OnInit, OnDestroy {
     if (index === -1) {
       return;
     }
+    this.forgetPlaces();
     this.grid.splice(index, 1);
     this.calculateLayout$.next();
     this.selection?.remove(itemComponent);
@@ -1208,10 +1211,38 @@ export class Gridster implements OnInit, OnDestroy {
     return !(noNegativePosition && maxGridCols && maxGridRows && inRatio && inColsLimits && inRowsLimits && inMinArea && inMaxArea);
   }
 
+  /** the `$item()` of each item of the grid, in its order, for the time of sharePlaces() */
+  private places: Signal<GridsterItemConfig[]> | null = null;
+
+  /**
+   * Looks the items up once for all the collision checks that run makes: a push makes hundreds of them for one
+   * move of the pointer, and each reads the signal of every item. The places are the objects the grid works on,
+   * so run can move the items. A callback of the app that gives an item another object is seen, as the places are
+   * computed; the list of items is no signal, so adding or removing one calls forgetPlaces().
+   */
+  sharePlaces<T>(run: () => T): T {
+    if (this.places) {
+      return run();
+    }
+    this.places = computed(() => this.grid.map(widget => widget.$item()));
+    try {
+      return run();
+    } finally {
+      this.places = null;
+    }
+  }
+
+  /** the grid has other items than sharePlaces() looked up: the checks read each of them again */
+  forgetPlaces(): void {
+    this.places = null;
+  }
+
   findItemWithItem(item: GridsterItemConfig): GridsterItem | boolean {
-    for (const widget of this.grid) {
-      if (widget.$item() !== item && this.checkCollisionTwoItems(widget.$item(), item)) {
-        return widget;
+    const places = this.places?.();
+    for (let i = 0; i < this.grid.length; i++) {
+      const other = places ? places[i] : this.grid[i].$item();
+      if (other !== item && this.checkCollisionTwoItems(other, item)) {
+        return this.grid[i];
       }
     }
     const guest = this.guest;
@@ -1223,9 +1254,11 @@ export class Gridster implements OnInit, OnDestroy {
 
   findItemsWithItem(item: GridsterItemConfig): GridsterItem[] {
     const a: GridsterItem[] = [];
-    for (const widget of this.grid) {
-      if (widget.$item() !== item && this.checkCollisionTwoItems(widget.$item(), item)) {
-        a.push(widget);
+    const places = this.places?.();
+    for (let i = 0; i < this.grid.length; i++) {
+      const other = places ? places[i] : this.grid[i].$item();
+      if (other !== item && this.checkCollisionTwoItems(other, item)) {
+        a.push(this.grid[i]);
       }
     }
     const guest = this.guest;
@@ -1249,6 +1282,13 @@ export class Gridster implements OnInit, OnDestroy {
     }
   }
 
+  /** the places of the other items that share a row with the given one, where it is now */
+  private placesOnRows(item: GridsterItemConfig): GridsterItemConfig[] {
+    const places = this.places?.() ?? this.grid.map(widget => widget.$item());
+    const all = this.guest ? [...places, this.guest.$item()] : places;
+    return all.filter(place => place !== item && place.y < item.y + item.rows && place.y + place.rows > item.y);
+  }
+
   getNextPossiblePosition = (newItem: GridsterItemConfig, startingFrom: { y?: number; x?: number } = {}): boolean => {
     const $options = this.$options();
     if (newItem.cols === -1) {
@@ -1259,15 +1299,8 @@ export class Gridster implements OnInit, OnDestroy {
     }
     this.setGridDimensions();
     const firstRow = startingFrom.y || 0;
-    for (let y = firstRow; y < this.rows; y++) {
-      newItem.y = y;
-      // from the column given in the row the search starts in, and from the first one in the rows after it
-      for (let x = y === firstRow ? startingFrom.x || 0 : 0; x < this.columns; x++) {
-        newItem.x = x;
-        if (!this.checkCollision(newItem)) {
-          return true;
-        }
-      }
+    if (this.sharePlaces(() => this.findFreeCells(newItem, firstRow, startingFrom.x || 0))) {
+      return true;
     }
     const canAddToRows = $options.maxRows >= this.rows + newItem.rows;
     const canAddToColumns = $options.maxCols >= this.columns + newItem.cols;
@@ -1283,6 +1316,44 @@ export class Gridster implements OnInit, OnDestroy {
     }
     return false;
   };
+
+  /** moves the item to the first cells of the grid it fits in, row by row; whether there are any */
+  private findFreeCells(newItem: GridsterItemConfig, firstRow: number, firstColumn: number): boolean {
+    const options = this.options();
+    for (let y = firstRow; y < this.rows; y++) {
+      newItem.y = y;
+      let others = this.placesOnRows(newItem);
+      // from the column given in the row the search starts in, and from the first one in the rows after it
+      let x = y === firstRow ? firstColumn : 0;
+      while (x < this.columns) {
+        newItem.x = x;
+        const other = others.find(place => this.checkCollisionTwoItems(place, newItem));
+        if (other) {
+          // every column up to the end of that item is taken by it too
+          const end = Math.min(other.x + other.cols, this.columns);
+          do {
+            x++;
+          } while (x < end);
+        } else if (this.checkGridCollision(newItem)) {
+          x++;
+        } else if (options.itemValidateCallback) {
+          const valid = options.itemValidateCallback(newItem);
+          // the app can add, move or remove items in its callback
+          others = this.placesOnRows(newItem);
+          if (valid && !others.some(place => this.checkCollisionTwoItems(place, newItem))) {
+            return true;
+          }
+          x++;
+        } else {
+          return true;
+        }
+        // an item with no room stays in the grid, hidden, and still takes its cells: in the last column, not
+        // where the search last jumped from
+        newItem.x = this.columns - 1;
+      }
+    }
+    return false;
+  }
 
   getFirstPossiblePosition = (item: GridsterItemConfig): GridsterItemConfig => {
     const tmpItem = Object.assign({}, item);

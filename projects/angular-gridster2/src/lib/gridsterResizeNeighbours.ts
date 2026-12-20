@@ -93,9 +93,9 @@ export class GridsterResizeNeighbours {
       for (let cells = Math.max(left[neighbour.side], 0); cells > 0; cells--) {
         const grown = { ...$other, ...this.grown(neighbour.box, neighbour.side, cells) };
         // with its ratio, when it has one, and as the app allows: what the end of the resize checks too
-        const validate = this.gridster.options().itemValidateCallback;
+        const options = this.gridster.options();
         const taken = this.gridster.grid.some(item => item !== neighbour.item && this.gridster.checkCollisionTwoItems(item.$item(), grown));
-        if (!this.gridster.checkGridCollision(grown, true) && !taken && (!validate || validate(grown))) {
+        if (!this.gridster.checkGridCollision(grown, true) && !taken && (!options.itemValidateCallback || options.itemValidateCallback(grown))) {
           Object.assign($other, this.grown(neighbour.box, neighbour.side, cells));
           neighbour.cells = cells;
           neighbour.changed = true;

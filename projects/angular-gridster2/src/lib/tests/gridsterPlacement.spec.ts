@@ -1,4 +1,4 @@
-import { Component, signal } from '@angular/core';
+import { Component, createComponent, EnvironmentInjector, Injector, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
@@ -56,6 +56,225 @@ describe('the next free place for an item', () => {
     const item = { x: 0, y: 0, cols: 1, rows: 1 };
     expect(grid.api.getNextPossiblePosition(item, { x: 3, y: 1 })).toBe(true);
     expect(item).toMatchObject({ x: 3, y: 1 });
+  });
+
+  it('is not taken by an item that found no room', () => {
+    const row = { minCols: 10, maxCols: 10, minRows: 1, maxRows: 1, disableWarnings: true };
+    const small = { x: -1, y: -1, cols: 1, rows: 1 };
+    const grid = setup([{ x: 0, y: 0, cols: 5, rows: 1 }, { x: 7, y: 0, cols: 3, rows: 1 }, { x: -1, y: -1, cols: 3, rows: 1 }, small], row);
+    expect(grid.grid[2].notPlaced).toBe(true);
+    expect(grid.grid[3].notPlaced).toBe(false);
+    expect(small).toMatchObject({ x: 5, y: 0 });
+  });
+
+  it('is looked for with an itemValidateCallback that is a method of the options', () => {
+    const options = {
+      first: 2,
+      itemValidateCallback(this: { first: number }, item: GridsterItemConfig): boolean {
+        return item.x >= this.first;
+      }
+    };
+    const grid = setup([], options);
+    const item = { x: 0, y: 0, cols: 1, rows: 1 };
+    expect(grid.getNextPossiblePosition(item)).toBe(true);
+    expect(item).toMatchObject({ x: 2, y: 0 });
+  });
+
+  it('is found next to a hidden item without an end', () => {
+    const endless = Object.freeze({ x: 0, y: 0, cols: Infinity, rows: 1 });
+    const grid = setup([endless], { disableAutoPositionOnConflict: true, disableWarnings: true });
+    const item = { x: 0, y: 0, cols: 1, rows: 1 };
+    expect(grid.getNextPossiblePosition(item)).toBe(true);
+    expect(item).toMatchObject({ x: 0, y: 1 });
+  });
+
+  it('is not found for an item without an end, next to a hidden one without an end', () => {
+    const endless = (): GridsterItemConfig => Object.freeze({ x: 0, y: 0, cols: 1, rows: Infinity });
+    const grid = setup([endless()], { disableAutoPositionOnConflict: true, disableWarnings: true });
+    expect(grid.grid[0].notPlaced).toBe(true);
+    expect(grid.getNextPossiblePosition({ ...endless() })).toBe(false);
+  });
+
+  it('is found next to an item without an end, in a grid without a limit', () => {
+    const limits = { maxRows: Infinity, maxItemRows: Infinity, maxItemArea: Infinity };
+    // not laid out: its lines would be without an end too
+    const grid = setup([], limits);
+    grid.rows = Infinity;
+    const endless = { x: 0, y: 0, cols: 1, rows: Infinity };
+    grid.guest = { $item: () => endless } as unknown as GridsterItem;
+    grid.setGridDimensions = () => undefined;
+    const item = { x: 0, y: 0, cols: 1, rows: 1 };
+    expect(grid.getNextPossiblePosition(item)).toBe(true);
+    expect(item).toMatchObject({ x: 1, y: 0 });
+    grid.guest = null;
+  });
+
+  it('is the first one that has no collision, cell by cell', () => {
+    let state = 3;
+    const next = (below: number): number => {
+      state = (state * 1664525 + 1013904223) % 4294967296;
+      return Math.floor((state / 4294967296) * below);
+    };
+    let found = 0;
+    for (let layout = 0; layout < 60; layout++) {
+      const items = Array.from({ length: 3 + next(8) }, () => ({
+        x: next(6),
+        y: next(7),
+        cols: next(4),
+        rows: next(4),
+        layerIndex: next(2)
+      }));
+      const grid = setup(items, {
+        minRows: 5,
+        maxRows: 5,
+        disableWarnings: true,
+        // also items of no size, as collapsed ones
+        minItemCols: 0,
+        minItemRows: 0,
+        minItemArea: 0,
+        // overlapping items stay where they are, so the search meets those too
+        disableAutoPositionOnConflict: true,
+        allowMultiLayer: layout % 3 === 0,
+        itemValidateCallback: layout % 2 ? item => (item.x + item.y) % 3 !== 1 : undefined
+      });
+      for (let tries = 0; tries < 8; tries++) {
+        const size = { cols: next(4), rows: next(4), layerIndex: next(2) };
+        const from = tries % 2 ? { x: next(6), y: next(5) } : { x: 0, y: 0 };
+        let first: { x: number; y: number } | null = null;
+        let last = { x: 0, y: 0 };
+        for (let y = from.y; y < grid.rows && !first; y++) {
+          for (let x = y === from.y ? from.x : 0; x < grid.columns && !first; x++) {
+            last = { x, y };
+            first = grid.checkCollision({ ...size, x, y }) ? null : last;
+          }
+        }
+        if (!first && !(size.cols && size.rows)) {
+          // one of no size still fits after the last row or column of a full grid
+          continue;
+        }
+        const item = { ...size, x: 0, y: 0 };
+        expect(grid.getNextPossiblePosition(item, from)).toBe(!!first);
+        // also where a search that finds nothing ends: the item is hidden there
+        expect(item).toMatchObject(last);
+        found += first ? 1 : 0;
+      }
+      TestBed.resetTestingModule();
+    }
+    expect(found).toBeGreaterThan(50);
+  });
+});
+
+describe('an item the app changes in its itemValidateCallback', () => {
+  it('is not under the next free place', () => {
+    const fixture = TestBed.createComponent(PlacementGrid);
+    fixture.componentInstance.items.set([{ x: 0, y: 0, cols: 1, rows: 1 }]);
+    fixture.detectChanges();
+    const grid: Gridster = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
+    let moved = false;
+    fixture.componentInstance.options.update(own => ({
+      ...own,
+      itemValidateCallback: item => {
+        if (!moved && item.x === 1) {
+          moved = true;
+          fixture.componentInstance.items.set([{ x: 2, y: 0, cols: 1, rows: 1 }]);
+          fixture.changeDetectorRef.detectChanges();
+        }
+        return item.x !== 1;
+      }
+    }));
+    fixture.detectChanges();
+    const item = { x: 0, y: 0, cols: 1, rows: 1 };
+    expect(grid.getNextPossiblePosition(item)).toBe(true);
+    expect(moved).toBe(true);
+    expect(item).toMatchObject({ x: 3, y: 0 });
+  });
+
+  it('leaves the cells free that it was on, when the app removes it', () => {
+    const fixture = TestBed.createComponent(PlacementGrid);
+    fixture.componentInstance.items.set([{ x: 2, y: 0, cols: 2, rows: 1 }]);
+    let removed = false;
+    fixture.componentInstance.options.update(own => ({
+      ...own,
+      minRows: 1,
+      maxRows: 1,
+      minCols: 4,
+      maxCols: 4,
+      itemValidateCallback: item => {
+        if (item.x === 0) {
+          removed = true;
+          fixture.componentInstance.items.set([]);
+          fixture.changeDetectorRef.detectChanges();
+        }
+        return item.x > 1;
+      }
+    }));
+    fixture.detectChanges();
+    const grid: Gridster = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
+    const item = { x: 0, y: 0, cols: 1, rows: 1 };
+    expect(grid.getNextPossiblePosition(item)).toBe(true);
+    expect(removed).toBe(true);
+    expect(item).toMatchObject({ x: 2, y: 0 });
+  });
+});
+
+describe('collision checks that share the places of the items', () => {
+  it('know the new object set on an item with setInput, before change detection', () => {
+    const grid = setup([]);
+    const ref = createComponent(GridsterItem, {
+      environmentInjector: TestBed.inject(EnvironmentInjector),
+      elementInjector: Injector.create({ providers: [{ provide: Gridster, useValue: grid }] })
+    });
+    ref.setInput('item', { x: 0, y: 0, cols: 1, rows: 1 });
+    ref.changeDetectorRef.detectChanges();
+    grid.sharePlaces(() => {
+      expect(grid.findItemWithItem({ x: 3, y: 1, cols: 1, rows: 1 })).toBe(false);
+      ref.setInput('item', { x: 3, y: 1, cols: 1, rows: 1 });
+      expect(grid.findItemWithItem({ x: 0, y: 0, cols: 1, rows: 1 })).toBe(false);
+      expect(grid.findItemWithItem({ x: 3, y: 1, cols: 1, rows: 1 })).toBe(ref.instance);
+    });
+    ref.destroy();
+  });
+
+  it('know the new object the app gives an item in the meantime', () => {
+    const fixture = TestBed.createComponent(PlacementGrid);
+    fixture.componentInstance.items.set([{ x: 0, y: 0, cols: 1, rows: 1 }]);
+    fixture.detectChanges();
+    const grid: Gridster = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
+    grid.sharePlaces(() => {
+      // as an itemValidateCallback that runs change detection does
+      fixture.componentInstance.items.set([{ x: 3, y: 1, cols: 1, rows: 1 }]);
+      fixture.changeDetectorRef.detectChanges();
+      const item = grid.grid[0];
+      expect(item.$item()).toMatchObject({ x: 3, y: 1 });
+      expect(grid.findItemWithItem(item.$item())).toBe(false);
+      expect(grid.findItemWithItem({ x: 0, y: 0, cols: 1, rows: 1 })).toBe(false);
+      expect(grid.findItemWithItem({ x: 3, y: 1, cols: 1, rows: 1 })).toBe(item);
+    });
+  });
+
+  it('find an item where it was moved to in the meantime', () => {
+    const grid = setup([{ x: 0, y: 0, cols: 1, rows: 1 }]);
+    grid.sharePlaces(() => {
+      const place = { x: 3, y: 1, cols: 1, rows: 1 };
+      expect(grid.findItemWithItem(place)).toBe(false);
+      grid.grid[0].$item().x = 3;
+      grid.grid[0].$item().y = 1;
+      expect(grid.findItemWithItem(place)).toBe(grid.grid[0]);
+      expect(grid.findItemsWithItem(place)).toEqual([grid.grid[0]]);
+    });
+  });
+
+  it('do not find an item that is removed in the meantime, and find the ones after it', () => {
+    const grid = setup([
+      { x: 0, y: 0, cols: 1, rows: 1 },
+      { x: 2, y: 0, cols: 1, rows: 1 }
+    ]);
+    const [first, second] = grid.grid;
+    grid.sharePlaces(() => {
+      grid.removeItem(first);
+      expect(grid.findItemWithItem({ x: 0, y: 0, cols: 1, rows: 1 })).toBe(false);
+      expect(grid.findItemWithItem({ x: 2, y: 0, cols: 1, rows: 1 })).toBe(second);
+    });
   });
 });
 

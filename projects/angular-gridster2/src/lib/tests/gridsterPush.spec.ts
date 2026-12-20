@@ -656,3 +656,44 @@ describe('GridsterPush', () => {
     });
   });
 });
+
+describe('a push that gives up', () => {
+  it('warns once for a drag, not for each way it tries', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // a full grid: there is no room to push anything to
+    const items = Array.from({ length: 100 }, (_, i) => ({ x: i % 10, y: Math.floor(i / 10), cols: 1, rows: 1 }));
+    const fixture = TestBed.createComponent(PushGrid);
+    fixture.componentInstance.items = items;
+    Object.assign(fixture.componentInstance.options, { minCols: 10, maxCols: 10, minRows: 10, maxRows: 10 });
+    fixture.detectChanges();
+    const grid: Gridster = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
+    grid.api.calculateLayout();
+    const item = grid.grid[44];
+    const push = new GridsterPush(item);
+    for (let move = 0; move < 3; move++) {
+      item.$item().cols = 2;
+      push.pushItems(push.fromWest);
+      push.checkPushBack();
+    }
+    expect(warn.mock.calls.filter(call => call[0] === 'max iteration reached').length).toBe(1);
+    warn.mockRestore();
+  });
+});
+
+describe('an itemValidateCallback that is a method of the options', () => {
+  it('reads the other options in a push, also for the items of a line', () => {
+    const items = [tile(0, 0), tile(1, 0), tile(3, 0)];
+    const options = {
+      minCols: 6,
+      maxCols: 6,
+      pushLine: true,
+      last: 4,
+      itemValidateCallback(this: { last: number }, item: GridsterItemConfig): boolean {
+        return item.x <= this.last;
+      }
+    };
+    drag(items, 0, [[1, 0]], options);
+    expect(items.every(item => item.x <= 4)).toBe(true);
+    expect(items[0]).toMatchObject({ x: 1, y: 0 });
+  });
+});

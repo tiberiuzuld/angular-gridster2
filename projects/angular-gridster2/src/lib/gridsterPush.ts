@@ -38,7 +38,8 @@ export class GridsterPush {
     fromSouth: [this.tryNorth, this.tryEast, this.tryWest]
   };
   private iteration = 0;
-  private lineRounds = 0;
+  /** the app was told that a push was given up, see push() */
+  private limitTold = false;
   /** where each pushed item was last reported to be, see report() */
   private readonly shown = new Map<GridsterItem, { x: number; y: number }>();
   private previous?: { x: number; y: number };
@@ -82,10 +83,13 @@ export class GridsterPush {
       this.pushedItemsOrder = [];
       this.iteration = 0;
       this.inserting = insert;
-      const pushed = this.push(this.gridsterItem, insert === 'south' ? this.fromNorth : insert === 'east' ? this.fromWest : direction);
-      if (!pushed) {
-        this.restoreTempItems();
-      }
+      const pushed = this.gridster.sharePlaces(() => {
+        const done = this.push(this.gridsterItem, insert === 'south' ? this.fromNorth : insert === 'east' ? this.fromWest : direction);
+        if (!done) {
+          this.restoreTempItems();
+        }
+        return done;
+      });
       // the line of pushLine follows in checkPushBack(): only then the moved item has the place it keeps, and
       // the other items of its group theirs
       this.inserting = null;
@@ -227,20 +231,28 @@ export class GridsterPush {
   }
 
   checkPushBack(): void {
-    let i: number = this.pushedItems.length - 1;
+    if (!this.pushedItems.length && !this.followers.size) {
+      // nothing is away from its place, but the app may not know yet that the last one came back
+      this.report();
+      return;
+    }
+    this.gridster.sharePlaces(() => {
+      let lineRounds = 0;
+      // the items that went along come back with the pushed ones, which can make room for more
+      while (this.goBack() || this.homeTogether() || (this.alignLine() && lineRounds++ < 100));
+    });
+    this.report();
+  }
+
+  /** each pushed item goes back along its way as far as there is room; whether one did */
+  private goBack(): boolean {
     let change = false;
-    for (; i > -1; i--) {
+    for (let i = this.pushedItems.length - 1; i > -1; i--) {
       if (this.checkPushedItem(this.pushedItems[i], i)) {
         change = true;
       }
     }
-    // the items that went along come back with them, which can make room for more
-    if (change || this.homeTogether() || (this.alignLine() && this.lineRounds++ < 100)) {
-      this.checkPushBack();
-    } else {
-      this.lineRounds = 0;
-      this.report();
-    }
+    return change;
   }
 
   /**
@@ -310,13 +322,18 @@ export class GridsterPush {
 
   /** whether the app does not allow the place an item has now, see itemValidateCallback */
   private refused(item: GridsterItem): boolean {
-    const validate = this.gridster.options().itemValidateCallback;
-    return !!validate && !validate(item.$item());
+    const options = this.gridster.options();
+    return !!options.itemValidateCallback && !options.itemValidateCallback(item.$item());
   }
 
   private push(gridsterItem: GridsterItem, direction: string): boolean {
     if (this.iteration > 100) {
-      console.warn('max iteration reached');
+      // once for a drag or resize: in a full grid every move of the pointer can end here, and each one tries
+      // many ways to push
+      if (!this.limitTold) {
+        this.limitTold = true;
+        console.warn('max iteration reached');
+      }
       return false;
     }
     if (this.gridster.checkGridCollision(gridsterItem.$item())) {
@@ -614,7 +631,7 @@ export class GridsterPush {
     // each towards its place cell by cell, as far as the cells are free: it does not jump over an item that
     // stays. One that waits for another to make room goes on in a later round
     let changed = false;
-    const validate = gridster.options().itemValidateCallback;
+    const options = gridster.options();
     const free = ($item: ReturnType<GridsterItem['$item']>, x: number, y: number): boolean => {
       const from = { x: $item.x, y: $item.y };
       $item.x = x;
@@ -658,7 +675,7 @@ export class GridsterPush {
           went = true;
         }
         // it stops at a place the app allows, see itemValidateCallback: over the others it only passes
-        while (trail.length > 1 && validate && !validate($item)) {
+        while (trail.length > 1 && options.itemValidateCallback && !options.itemValidateCallback($item)) {
           trail.pop();
           const back = trail[trail.length - 1];
           $item.x = back.x;
