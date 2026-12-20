@@ -1,10 +1,11 @@
 import { signal } from '@angular/core';
 
+import type { Gridster } from '../gridster';
 import { GridsterRenderer } from '../gridsterRenderer';
 
 describe('gridsterRenderer service', () => {
   it('keeps display grid rows inside the usable width without outer margin', () => {
-    const gridster: any = {
+    const gridster = {
       $options: signal({
         margin: 20,
         outerMargin: false,
@@ -13,7 +14,7 @@ describe('gridsterRenderer service', () => {
       gridColumns: new Array(24),
       curColWidth: 25,
       curRowHeight: 61
-    };
+    } as unknown as Gridster;
     const renderer = new GridsterRenderer(gridster);
 
     expect(renderer.getGridRowStyle(0).width).toBe('580px');

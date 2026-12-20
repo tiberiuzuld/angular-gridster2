@@ -34,6 +34,8 @@ import { GridsterSelection } from './gridsterSelection';
 import { GridsterUtils } from './gridsterUtils';
 
 @Component({
+  // the name apps use
+  // eslint-disable-next-line @angular-eslint/component-selector
   selector: 'gridster',
   templateUrl: './gridster.html',
   styleUrl: './gridster.css',
@@ -1030,7 +1032,7 @@ export class Gridster implements OnInit, OnDestroy {
     const minItemRows = item.minItemRows === undefined ? $options.minItemRows : item.minItemRows;
     const inColsLimits = item.cols <= maxItemCols && item.cols >= minItemCols;
     const inRowsLimits = item.rows <= maxItemRows && item.rows >= minItemRows;
-    let inRatio: boolean = true;
+    let inRatio = true;
     if (checkRatio) {
       const itemAspectRatio = item.itemAspectRatio || $options.itemAspectRatio;
       if (itemAspectRatio) {
@@ -1046,8 +1048,7 @@ export class Gridster implements OnInit, OnDestroy {
   }
 
   findItemWithItem(item: GridsterItemConfig): GridsterItem | boolean {
-    for (let i = 0; i < this.grid.length; i++) {
-      const widget = this.grid[i];
+    for (const widget of this.grid) {
       if (widget.$item() !== item && this.checkCollisionTwoItems(widget.$item(), item)) {
         return widget;
       }
@@ -1061,8 +1062,7 @@ export class Gridster implements OnInit, OnDestroy {
 
   findItemsWithItem(item: GridsterItemConfig): GridsterItem[] {
     const a: GridsterItem[] = [];
-    for (let i = 0; i < this.grid.length; i++) {
-      const widget = this.grid[i];
+    for (const widget of this.grid) {
       if (widget.$item() !== item && this.checkCollisionTwoItems(widget.$item(), item)) {
         a.push(widget);
       }
@@ -1247,7 +1247,6 @@ export class Gridster implements OnInit, OnDestroy {
    * number of grid lines to draw: enough to fill the available space, but never past the grid limit,
    * because items cannot be placed there
    */
-  // eslint-disable-next-line @typescript-eslint/member-ordering
   private static getNewArrayLength(length: number, overallSize: number, size: number, max: number): number {
     const newLength = Math.max(length, Math.min(Math.floor(overallSize / size), max));
 

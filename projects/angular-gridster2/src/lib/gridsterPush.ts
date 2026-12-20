@@ -2,10 +2,10 @@ import { Gridster } from './gridster';
 import { GridsterItem } from './gridsterItem';
 
 export class GridsterPush {
-  public fromSouth: string = 'fromSouth';
-  public fromNorth: string = 'fromNorth';
-  public fromEast: string = 'fromEast';
-  public fromWest: string = 'fromWest';
+  public fromSouth = 'fromSouth';
+  public fromNorth = 'fromNorth';
+  public fromEast = 'fromEast';
+  public fromWest = 'fromWest';
   private pushedItems: GridsterItem[] = [];
   private pushedItemsTemp: GridsterItem[] = [];
   private pushedItemsTempPath: { x: number; y: number }[][] = [];

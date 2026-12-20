@@ -3,10 +3,10 @@ import { GridsterItem } from './gridsterItem';
 import { GridsterItemConfig } from './gridsterItemConfig';
 
 export class GridsterPushResize {
-  public fromSouth: string = 'fromSouth';
-  public fromNorth: string = 'fromNorth';
-  public fromEast: string = 'fromEast';
-  public fromWest: string = 'fromWest';
+  public fromSouth = 'fromSouth';
+  public fromNorth = 'fromNorth';
+  public fromEast = 'fromEast';
+  public fromWest = 'fromWest';
   private pushedItems: GridsterItem[] = [];
   private pushedItemsPath: GridsterItemConfig[][] = [];
   private gridster: Gridster;

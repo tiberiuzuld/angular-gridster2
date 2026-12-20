@@ -1,4 +1,5 @@
 import { signal } from '@angular/core';
+import type { Gridster } from '../gridster';
 import { GridsterUtils } from '../gridsterUtils';
 
 describe('merge method', () => {
@@ -79,7 +80,7 @@ describe('check touch event', () => {
   });
 
   it('should check when clientX is undefined', () => {
-    const event: any = {
+    const event: { clientX?: number; clientY?: number; touches: { clientX: number; clientY: number }[] } = {
       clientX: undefined,
       clientY: undefined,
       touches: [{ clientX: 100, clientY: 100 }]
@@ -98,13 +99,11 @@ describe('check content class for event', () => {
   document.body.appendChild(div);
   const body = document.body;
   body.setAttribute('class', 'body');
-  const event: any = document.createEvent('Event');
-  event.initEvent('testing', true, true);
-  div.addEventListener('testing', function () {});
-  div.dispatchEvent(event);
+  // an event on the div, heard by a listener on the root element
+  const event = { target: div, currentTarget: document.documentElement } as unknown as MouseEvent;
 
   it('should check when ignoreContent is true and target & currentTarget is same', () => {
-    const gridster: any = {
+    const gridster = {
       $options: signal({
         draggable: {
           ignoreContent: true,
@@ -112,12 +111,12 @@ describe('check content class for event', () => {
           ignoreContentClass: 'class2'
         }
       })
-    };
-    const e: any = { target: 'element', currentTarget: 'element' };
+    } as unknown as Gridster;
+    const e = { target: div, currentTarget: div } as unknown as MouseEvent;
     expect(GridsterUtils.checkContentClassForEvent(gridster, e)).toBe(true);
   });
   it('should check when ignoreContent is true but target and currentTarget is not same', () => {
-    const gridster: any = {
+    const gridster = {
       $options: signal({
         draggable: {
           ignoreContent: true,
@@ -125,11 +124,11 @@ describe('check content class for event', () => {
           ignoreContentClass: 'class2'
         }
       })
-    };
+    } as unknown as Gridster;
     expect(GridsterUtils.checkContentClassForEvent(gridster, event)).toBe(false);
   });
   it('should check when draghandleClass is false but ignoreContentClass is true', () => {
-    const gridster: any = {
+    const gridster = {
       $options: signal({
         draggable: {
           ignoreContent: false,
@@ -137,7 +136,7 @@ describe('check content class for event', () => {
           ignoreContentClass: 'body'
         }
       })
-    };
+    } as unknown as Gridster;
     expect(GridsterUtils.checkContentClassForEvent(gridster, event)).toBe(true);
   });
 });
@@ -148,20 +147,14 @@ describe('check content class', () => {
   document.body.appendChild(div);
   const body = document.body;
   body.setAttribute('class', 'body');
-  const event: any = document.createEvent('Event');
-  event.initEvent('testing', true, true);
-  div.addEventListener('testing', function () {});
-  div.dispatchEvent(event);
+  const root = document.documentElement;
 
   it('should check target == current', () => {
-    const target = 'element';
-    const current = 'element';
-    const contentClass = 'class1';
-    // expect(GridsterUtils.checkContentClass(target, current, contentClass)).toBe(false);
+    expect(GridsterUtils.checkContentClass(div, div, 'divClass')).toBe(false);
   });
   it('should check in classList', () => {
-    expect(GridsterUtils.checkContentClass(event.target, event.currentTarget, 'divClass')).toBe(true);
-    expect(GridsterUtils.checkContentClass(event.target, event.currentTarget, 'body')).toBe(true);
+    expect(GridsterUtils.checkContentClass(div, root, 'divClass')).toBe(true);
+    expect(GridsterUtils.checkContentClass(div, root, 'body')).toBe(true);
   });
 });
 

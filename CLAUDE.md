@@ -80,8 +80,8 @@ The component also has a small part for the browser tests: the `options` and `da
 ## Gotchas
 
 - TypeScript stays below 6.1: Angular 22.3 does not support it.
-- `npm run lint` reports about 35 errors in the library that were there before; do not add new ones. The demo
-  has none.
+- `npm run lint` is clean: keep it so. The types of the options stay type aliases, not interfaces (the rule is
+  off for the library): an interface would no longer be assignable where apps ask for a `Record`.
 - The production build of the demo has size budgets in `angular.json` that the development build does not
   check.
 - The version is in two files: `package.json` and `projects/angular-gridster2/package.json`. A release is a
