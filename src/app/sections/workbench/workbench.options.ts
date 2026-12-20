@@ -50,6 +50,20 @@ export const groups: Group[] = [
       { path: 'fixedColWidth', label: 'Fixed col width', help: 'Fixed col width for gridType: fixed', kind: 'number', min: 0 },
       { path: 'fixedRowHeight', label: 'Fixed row height', help: 'Fixed row height for gridType: fixed', kind: 'number', min: 0 },
       {
+        path: 'minColWidth',
+        label: 'Min col width',
+        help: 'For gridType fit: the smallest width of a column, without the gap. A grid with so many columns that they would be narrower gives them this width and scrolls. 0 for none',
+        kind: 'number',
+        min: 0
+      },
+      {
+        path: 'minRowHeight',
+        label: 'Min row height',
+        help: 'For gridType fit: the smallest height of a row, without the gap. A grid with so many rows that they would be lower gives them this height and scrolls. 0 for none',
+        kind: 'number',
+        min: 0
+      },
+      {
         path: 'keepFixedHeightInMobile',
         label: 'Keep fixed height in mobile',
         help: 'Keep the height from fixed gridType in mobile layout',
@@ -324,7 +338,13 @@ export const groups: Group[] = [
         help: 'A dragged or resized item can push the items in its way to the left.',
         kind: 'switch'
       },
-      { path: 'pushResizeItems', label: 'Push resize items', help: 'On resize of item will shrink adjacent items', kind: 'switch' }
+      { path: 'pushResizeItems', label: 'Push resize items', help: 'On resize of item will shrink adjacent items', kind: 'switch' },
+      {
+        path: 'resizeNeighbours',
+        label: 'Resize neighbours',
+        help: 'The items that touch an edge of a resized item grow into the cells it leaves as that edge moves inwards, as far as each can. With pushResizeItems, two items share a width or a height between them',
+        kind: 'switch'
+      }
     ]
   },
   {

@@ -181,17 +181,19 @@ export class GridsterUtils {
   }
 
   /** the axes along which the grid scrolls, and so can grow under a moving item */
-  static scrollAxes($options: GridsterConfigStrict): { x: boolean; y: boolean } {
+  static scrollAxes($options: GridsterConfigStrict, minSized?: { x: boolean; y: boolean }): { x: boolean; y: boolean } {
     const type = $options.gridType;
     return {
-      x: !$options.setGridSize && (type === GridType.Fixed || type === GridType.ScrollHorizontal || type === GridType.HorizontalFixed),
-      y: !$options.setGridSize && (type === GridType.Fixed || type === GridType.ScrollVertical || type === GridType.VerticalFixed)
+      x:
+        !$options.setGridSize &&
+        (type === GridType.Fixed || type === GridType.ScrollHorizontal || type === GridType.HorizontalFixed || !!minSized?.x),
+      y: !$options.setGridSize && (type === GridType.Fixed || type === GridType.ScrollVertical || type === GridType.VerticalFixed || !!minSized?.y)
     };
   }
 
   /** the axes along which a drag or resize at the edge scrolls the grid and extends it */
-  static autoScrollAxes($options: GridsterConfigStrict): { x: boolean; y: boolean } {
-    const axes = GridsterUtils.scrollAxes($options);
+  static autoScrollAxes($options: GridsterConfigStrict, minSized?: { x: boolean; y: boolean }): { x: boolean; y: boolean } {
+    const axes = GridsterUtils.scrollAxes($options, minSized);
     return { x: axes.x && !$options.disableScrollHorizontal, y: axes.y && !$options.disableScrollVertical };
   }
 }

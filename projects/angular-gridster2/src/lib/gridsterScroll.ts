@@ -721,7 +721,7 @@ export function updateScrollPush(gridster: Gridster, position: Position): void {
   isRTLScroll = $options.dirType === DirTypes.RTL;
   scrollScale = $options.scale || 1;
   // a grid that does not scroll along an axis, or sets its own size, cannot grow there under the pointer
-  const axes = GridsterUtils.scrollAxes($options);
+  const axes = GridsterUtils.scrollAxes($options, gridster.minSized);
   canPushY = axes.y;
   canPushX = axes.x;
   dropPushAwayFromEdge();

@@ -295,3 +295,71 @@ test('#669, #899: a grid whose layout shows and hides its own scrollbar settles'
   const after = await watch(true);
   check('a new layout keeps the grid where it settled', new Set(after).size === 1, after);
 });
+
+test('#851: a grid that fits keeps its rows at minRowHeight and scrolls, with its columns as wide as the room beside the scrollbar', async ({
+  page
+}) => {
+  const items = [
+    { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+    { id: 2, x: 5, y: 11, cols: 1, rows: 1 }
+  ];
+  const fit = (extra: Options): Options => ({
+    gridType: 'fit',
+    minCols: 6,
+    maxCols: 6,
+    minRows: 12,
+    maxRows: 12,
+    margin: 10,
+    outerMargin: true,
+    ...extra
+  });
+
+  await setup(page, fit({}), items);
+  let g = await grid(page);
+  check('without the option all the rows are in the grid, however low', g.scrollHeight <= g.clientHeight + 1 && g.curRowHeight < 150, g);
+
+  await setup(page, fit({ minRowHeight: 150 }), items);
+  g = await grid(page);
+  check('with it a row is as high as told, with its gap', Math.abs(g.curRowHeight - 160) < 0.5, g.curRowHeight);
+  check('the grid scrolls over all its rows and the margin after the last', Math.abs(g.scrollHeight - (12 * 160 + 10)) < 2, g.scrollHeight);
+  const scrollbar = g.offsetWidth - g.clientWidth;
+  check('the columns share the width beside the scrollbar', Math.abs(g.curColWidth * 6 + 10 - g.clientWidth) < 1.5, {
+    col: g.curColWidth,
+    client: g.clientWidth,
+    scrollbar
+  });
+  const first = await item(page, 1);
+  check('an item is as high as a row without the gap', Math.abs(first.rect.height - 150) < 1, first.rect);
+  const horizontal = await page.evaluate(() => {
+    const el = document.querySelector('gridster')!;
+    return el.scrollWidth - el.clientWidth;
+  });
+  check('and the grid does not scroll sideways', horizontal <= 0, horizontal);
+
+  // rows that are a little lower than told: the grid scrolls by a few pixels, less than a scrollbar is wide
+  await setup(page, fit({}), items);
+  const free = await grid(page);
+  await setup(page, fit({ minRowHeight: free.curRowHeight - 10 + 1 }), items);
+  const tight = await grid(page);
+  check(
+    'a grid that scrolls by a few pixels has its scrollbar',
+    tight.scrollHeight - tight.clientHeight > 0 && tight.scrollHeight - tight.clientHeight < 15,
+    {
+      scroll: tight.scrollHeight,
+      client: tight.clientHeight
+    }
+  );
+  check('and its columns end before it', Math.abs(tight.curColWidth * 6 + 10 - tight.clientWidth) < 1.5, {
+    col: tight.curColWidth,
+    client: tight.clientWidth
+  });
+
+  await setup(page, fit({ minRowHeight: 150 }), items);
+  // the last item is reached by scrolling
+  await page.evaluate(() => (document.querySelector('gridster')!.scrollTop = 100000));
+  const last = await item(page, 2);
+  check('the last row is inside the grid after a scroll to the end', last.rect.bottom <= g.rect.bottom + 1 && last.rect.top >= g.rect.top, {
+    last: last.rect,
+    grid: g.rect
+  });
+});

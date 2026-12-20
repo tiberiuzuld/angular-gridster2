@@ -10,6 +10,8 @@ export const GridsterConfigService: GridsterConfig = {
   // 'horizontalFixed' will set the columns to fixedColWidth and rows height will fit the space available
   fixedColWidth: 250, // fixed col width for gridType: 'fixed'
   fixedRowHeight: 250, // fixed row height for gridType: 'fixed'
+  minColWidth: 0, // for gridType 'fit': the smallest width of a column, where the grid scrolls and does not make it narrower; 0 for none
+  minRowHeight: 0, // for gridType 'fit': the smallest height of a row, where the grid scrolls and does not make it lower; 0 for none
   keepFixedHeightInMobile: false, // keep the height from fixed gridType in mobile layout
   keepFixedWidthInMobile: false, // keep the width from fixed gridType in mobile layout
   orderItemsInDom: false, // keep the item elements in the order of the grid, row by row: the order of Tab and of screen readers
@@ -133,6 +135,7 @@ export const GridsterConfigService: GridsterConfig = {
   disablePushOnResize: false, // disable push on resize
   pushDirections: { north: true, east: true, south: true, west: true }, // control the directions items are pushed
   pushResizeItems: false, // on resize of item will shrink adjacent items
+  resizeNeighbours: false, // the items that touch an edge of a resized item grow into the cells it leaves
   displayGrid: DisplayGrid.OnDragAndResize, // display background grid of rows and columns
   disableWindowResize: false, // disable the window on resize listener. This will stop grid to recalculate on window resize.
   disableWarnings: false, // disable console log warnings about misplacement of grid items

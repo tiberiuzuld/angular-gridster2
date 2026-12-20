@@ -95,19 +95,21 @@ config for what you set.
 
 The ones most setups start from:
 
-| Option                                        | What it does                                                        |
-| --------------------------------------------- | ------------------------------------------------------------------- |
-| `gridType`                                    | how cells get their size: `fit`, `scrollVertical`, `fixed` and more |
-| `draggable.enabled`, `resizable.enabled`      | the user can move and resize items                                  |
-| `draggable.keyboard`, `resizable.keyboard`    | a focused item is moved and resized with the keyboard               |
-| `pushItems`, `swap`, `compactType`            | what the other items do as one moves                                |
-| `draggable.insertLine`                        | nothing moves during a drag: a line shows where the item goes       |
-| `selectable.enabled`                          | items are selected with a press, or with Space on a focused item    |
-| `minCols`, `maxCols`, `minRows`, `maxRows`    | the size of the grid in cells                                       |
-| `margin`, `outerMargin`                       | the space between items and around the grid                         |
-| `displayGrid`                                 | when the lines between cells show                                   |
-| `enableEmptyCellClick`, `enableEmptyCellDrop` | new items from a click on a free cell, or dropped on one            |
-| `mobileBreakpoint`                            | below this width the items stack in one column                      |
+| Option                                        | What it does                                                            |
+| --------------------------------------------- | ----------------------------------------------------------------------- |
+| `gridType`                                    | how cells get their size: `fit`, `scrollVertical`, `fixed` and more     |
+| `draggable.enabled`, `resizable.enabled`      | the user can move and resize items                                      |
+| `draggable.keyboard`, `resizable.keyboard`    | a focused item is moved and resized with the keyboard                   |
+| `pushItems`, `swap`, `compactType`            | what the other items do as one moves                                    |
+| `draggable.insertLine`                        | nothing moves during a drag: a line shows where the item goes           |
+| `selectable.enabled`                          | items are selected with a press, or with Space on a focused item        |
+| `minCols`, `maxCols`, `minRows`, `maxRows`    | the size of the grid in cells                                           |
+| `minColWidth`, `minRowHeight`                 | with `fit`: the smallest size of a cell; the grid scrolls past it       |
+| `pushResizeItems`, `resizeNeighbours`         | a resize makes the items in its way smaller, and those beside it larger |
+| `margin`, `outerMargin`                       | the space between items and around the grid                             |
+| `displayGrid`                                 | when the lines between cells show                                       |
+| `enableEmptyCellClick`, `enableEmptyCellDrop` | new items from a click on a free cell, or dropped on one                |
+| `mobileBreakpoint`                            | below this width the items stack in one column                          |
 
 An item overrides some of them for itself: `dragEnabled`, `resizeEnabled`, `pushEnabled`, `compactEnabled`,
 `minItemCols`, `maxItemCols`, `minItemRows`, `maxItemRows`, `minItemArea`, `maxItemArea`, `itemAspectRatio`,

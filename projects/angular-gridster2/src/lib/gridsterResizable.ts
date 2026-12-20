@@ -8,6 +8,7 @@ import { GridsterItemConfig, ResizableHandles } from './gridsterItemConfig';
 import { GridsterPush } from './gridsterPush';
 import { GridsterPushResize } from './gridsterPushResize';
 import { GridsterResizeEventType } from './gridsterResizeEventType';
+import { GridsterResizeNeighbours } from './gridsterResizeNeighbours';
 import { cancelScroll, pushedPointer, scroll, updateScrollPush } from './gridsterScroll';
 import { GridsterUtils } from './gridsterUtils';
 
@@ -17,6 +18,8 @@ export class GridsterResizable implements KeyboardInteraction {
     clientY: 0
   };
   itemBackup = { x: 0, y: 0, cols: 0, rows: 0 };
+  /** the items at the edges of the resized item, see resizeNeighbours */
+  private neighbours: GridsterResizeNeighbours | null = null;
   /** ends the wait of a press for delayStart, see dragStartDelay() */
   private cancelDelay: (() => void) | null = null;
   /** the items resized with this one, with the place and size each had as the resize started, see startGroup() */
@@ -102,6 +105,8 @@ export class GridsterResizable implements KeyboardInteraction {
     // also after the end, while the stop callback has not decided: nothing would keep or undo the resize
     if ((resizing || this.push || this.pushResize) && this.gridster) {
       this.endGroup(false);
+      this.neighbours?.end(false);
+      this.neighbours = null;
       this.push?.restoreItems();
       this.pushResize?.restoreItems();
       this.push?.destroy();
@@ -188,6 +193,8 @@ export class GridsterResizable implements KeyboardInteraction {
     this.push = new GridsterPush(this.gridsterItem);
     this.pushResize = new GridsterPushResize(this.gridsterItem);
     this.startGroup();
+    this.neighbours = new GridsterResizeNeighbours(this.gridsterItem, this.gridster);
+    this.neighbours.begin();
     this.gridster.dragInProgress = true;
     this.hasRatio = !!($options.itemAspectRatio || this.gridsterItem.$item().itemAspectRatio);
     this.itemBackup = { x: 0, y: 0, cols: 0, rows: 0 };
@@ -394,7 +401,7 @@ export class GridsterResizable implements KeyboardInteraction {
     if ($options.dirType === DirTypes.RTL) {
       x = -x;
     }
-    const scrolls = GridsterUtils.autoScrollAxes($options);
+    const scrolls = GridsterUtils.autoScrollAxes($options, this.gridster.minSized);
     let columns = scrolls.x ? Math.min(this.gridster.columns + 1, $options.maxCols) : this.gridster.columns;
     let rows = scrolls.y ? Math.min(this.gridster.rows + 1, $options.maxRows) : this.gridster.rows;
     if ($options.enableBoundaryControl) {
@@ -542,6 +549,8 @@ export class GridsterResizable implements KeyboardInteraction {
     $item.y = item.y || 0;
     this.gridsterItem.setSize();
     this.endGroup(false);
+    this.neighbours?.end(false);
+    this.neighbours = null;
     if (push) {
       push.restoreItems();
       push.destroy();
@@ -565,6 +574,8 @@ export class GridsterResizable implements KeyboardInteraction {
     this.gridsterItem.setSize();
     this.gridsterItem.checkItemChanges(this.gridsterItem.$item(), this.gridsterItem.item());
     this.endGroup(true);
+    this.neighbours?.end(true);
+    this.neighbours = null;
     if (push) {
       push.setPushedItems();
       push.destroy();
@@ -593,16 +604,21 @@ export class GridsterResizable implements KeyboardInteraction {
       if (!this.hasRatio) {
         this.resizeTowards(blocked, direction);
       }
+      this.neighbours?.follow();
       return false;
     }
     this.gridster.previewStyle();
     this.pushResize.checkPushBack();
     this.push.checkPushBack();
+    // last: the item has its place, and what it pushed is where it stays
+    this.neighbours?.follow();
     return true;
   };
 
   /** Pushes what the item's new size lands on, and tells whether the item can take that size */
   private fits(direction: string): boolean {
+    // the cells the items beside it took from it are its own again, see resizeNeighbours
+    this.neighbours?.release();
     this.pushResize.pushItems(direction);
     this.push.pushItems(direction, this.gridster.$options().disablePushOnResize);
     return !this.gridster.checkCollision(this.gridsterItem.$item(), true) && this.resizeGroup();

@@ -251,8 +251,9 @@ export class GridsterRenderer {
   getSpacerStyle(): Record<string, string> {
     const $options = this.gridster.$options();
     const type = $options.gridType;
-    const scrollsX = type === GridType.Fixed || type === GridType.ScrollHorizontal || type === GridType.HorizontalFixed;
-    const scrollsY = type === GridType.Fixed || type === GridType.ScrollVertical || type === GridType.VerticalFixed;
+    // also a grid that fits, where its cells have their smallest size: minColWidth, minRowHeight
+    const scrollsX = type === GridType.Fixed || type === GridType.ScrollHorizontal || type === GridType.HorizontalFixed || this.gridster.minSized.x;
+    const scrollsY = type === GridType.Fixed || type === GridType.ScrollVertical || type === GridType.VerticalFixed || this.gridster.minSized.y;
     // a grid that sets its own size, or does not scroll, has no scrollable area to extend
     if (this.gridster.mobile || $options.setGridSize || (!scrollsX && !scrollsY)) {
       return { display: 'none' };

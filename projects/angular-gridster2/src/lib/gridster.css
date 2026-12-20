@@ -27,6 +27,15 @@ gridster.fixed {
   overflow: auto;
 }
 
+/* a grid that fits scrolls where its cells have their smallest size: minColWidth, minRowHeight */
+gridster.gridster-scroll-x {
+  overflow-x: auto;
+}
+
+gridster.gridster-scroll-y {
+  overflow-y: auto;
+}
+
 gridster.mobile {
   overflow-x: hidden;
   overflow-y: auto;

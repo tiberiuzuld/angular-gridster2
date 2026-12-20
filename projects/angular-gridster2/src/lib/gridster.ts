@@ -91,6 +91,9 @@ export class Gridster implements OnInit, OnDestroy {
   grid: GridsterItem[] = [];
   columns = 0;
   rows = 0;
+  /** the axes along which the cells have their smallest size and the grid scrolls, see keepMinCellSize() */
+  minSized = { x: false, y: false };
+  private scrollbars: { ratio: number; x: number; y: number } | null = null;
   curColWidth = 0;
   curRowHeight = 0;
   gridColumns = [];
@@ -298,7 +301,9 @@ export class Gridster implements OnInit, OnDestroy {
     if (!this.hasRoomForCells()) {
       return;
     }
-    if ((width === this.curWidth && height === this.curHeight) || !this.checkIfToResize()) {
+    // a grid that scrolls for the smallest size of its cells knows its scrollbars: it follows every size
+    const minSized = this.minSized.x || this.minSized.y;
+    if ((width === this.curWidth && height === this.curHeight) || (!minSized && !this.checkIfToResize())) {
       return;
     }
     // A layout for a width can change the width itself: the taller content shows a scrollbar, which takes
@@ -477,7 +482,8 @@ export class Gridster implements OnInit, OnDestroy {
     if ($options.useBodyForBreakpoint) {
       return $options.mobileBreakpoint > document.body.clientWidth;
     } else {
-      return $options.mobileBreakpoint > this.curWidth;
+      // the width of the grid, with the room of a scrollbar it has for the smallest size of its cells
+      return $options.mobileBreakpoint > this.curWidth + (this.minSized.y && $options.gridType === GridType.Fit ? this.scrollbarSizes().y : 0);
     }
   }
 
@@ -487,11 +493,52 @@ export class Gridster implements OnInit, OnDestroy {
     this.curHeight = height;
   }
 
+  /**
+   * How much room the scrollbars of the grid take: x is the height of the horizontal one and y the width of the
+   * vertical one, 0 where scrollbars lie over the content. Measured before the scrollbar is there, which the grid
+   * has to know then, see settleMinCellSize(), and again from the scrollbar itself while it shows: the system
+   * or the page can give it another size.
+   */
+  private scrollbarSizes(): { x: number; y: number } {
+    const el = this.el;
+    const view = el.ownerDocument.defaultView;
+    const ratio = view?.devicePixelRatio ?? 1;
+    const style = view && typeof view.getComputedStyle === 'function' ? view.getComputedStyle(el) : null;
+    const border = (side: string): number => (style ? parseFloat(style.getPropertyValue(`border-${side}-width`)) || 0 : 0);
+    const takenY = (): number => Math.max(0, el.offsetWidth - el.clientWidth - border('left') - border('right'));
+    const takenX = (): number => Math.max(0, el.offsetHeight - el.clientHeight - border('top') - border('bottom'));
+    if (this.scrollbars?.ratio !== ratio) {
+      const overflow = { x: el.style.overflowX, y: el.style.overflowY };
+      el.style.overflowX = el.style.overflowY = 'scroll';
+      const sizes = { ratio, x: takenX(), y: takenY() };
+      el.style.overflowX = overflow.x;
+      el.style.overflowY = overflow.y;
+      if (!el.offsetWidth || !el.offsetHeight) {
+        // an element with no size, as a hidden one, has no scrollbars to measure: again when it has one
+        return { x: 0, y: 0 };
+      }
+      this.scrollbars = sizes;
+    } else {
+      if (this.minSized.y && el.scrollHeight > el.clientHeight) {
+        this.scrollbars.y = takenY();
+      }
+      if (this.minSized.x && el.scrollWidth > el.clientWidth) {
+        this.scrollbars.x = takenX();
+      }
+    }
+    return this.scrollbars;
+  }
+
   private measureGridSize(): { width: number; height: number } {
     const el = this.el;
     const $options = this.$options();
     if ($options.setGridSize || ($options.gridType === GridType.Fit && !this.mobile)) {
-      return { width: el.offsetWidth, height: el.offsetHeight };
+      // less the scrollbars of a grid that scrolls for the smallest size of its cells, see keepMinCellSize()
+      // a grid that scrolls along an axis has a scrollbar across the other one
+      return {
+        width: el.offsetWidth - (this.minSized.y ? this.scrollbarSizes().y : 0),
+        height: el.offsetHeight - (this.minSized.x ? this.scrollbarSizes().x : 0)
+      };
     }
     return { width: el.clientWidth, height: el.clientHeight };
   }
@@ -549,7 +596,7 @@ export class Gridster implements OnInit, OnDestroy {
       // a grid that shrinks under a moving item loses scroll height: the browser scrolls it back, the
       // content jumps under the pointer and the item moves further, so the grid only grows until the end
       // only along the axes the grid scrolls: elsewhere it fits its size to the items
-      const axes = GridsterUtils.scrollAxes($options);
+      const axes = GridsterUtils.scrollAxes($options, this.minSized);
       if (axes.y) {
         rows = this.dragStartRows = Math.max(rows, this.dragStartRows);
       }
@@ -567,16 +614,8 @@ export class Gridster implements OnInit, OnDestroy {
     }
   }
 
-  calculateLayout(): void {
-    // not in the middle of a drag: it waits for the layout at the end
-    if (this.releaseGutterPending && !this.dragInProgress) {
-      this.releaseScrollbarGutter();
-    }
-    if (this.compact) {
-      this.compact.checkCompact();
-    }
-
-    this.setGridDimensions();
+  /** the size of a cell from the size of the grid, its margins and its type */
+  private sizeCells(): void {
     const $options = this.$options();
     if ($options.outerMargin) {
       let marginWidth = -$options.margin;
@@ -620,6 +659,107 @@ export class Gridster implements OnInit, OnDestroy {
       this.renderer.setStyle(this.el, 'padding-bottom', 0 + 'px');
     }
     this.gridRenderer.updateGridster();
+  }
+
+  /** the smallest size of a cell with its gap, see minColWidth and minRowHeight: 0 for none, and for a grid they are not for */
+  private minCellSize(): { width: number; height: number } {
+    const $options = this.$options();
+    const fits = $options.gridType === GridType.Fit && !this.mobile && !$options.setGridSize;
+    return {
+      width: fits && $options.minColWidth > 0 ? $options.minColWidth + $options.margin : 0,
+      height: fits && $options.minRowHeight > 0 ? $options.minRowHeight + $options.margin : 0
+    };
+  }
+
+  /**
+   * With the fit grid type the cells are not smaller than minColWidth and minRowHeight: a grid with no room for
+   * all its columns or rows at that size scrolls along that axis (#851). Whether it does comes from the size of
+   * the grid alone, with the room each scrollbar takes from the other axis, and not from what it did before.
+   * @returns whether the grid started or stopped to scroll along an axis: its size inside is another one
+   */
+  private settleMinCellSize(): boolean {
+    // not during a drag or a resize: a scrollbar that comes or goes would change the cells under the pointer.
+    // A row or column that the drag adds can make the cells smaller until its end
+    // Only an axis the options are not for anymore stops then, as in a grid that got another type
+    const min = this.minCellSize();
+    let x = this.dragInProgress && this.minSized.x && min.width > 0;
+    let y = this.dragInProgress && this.minSized.y && min.height > 0;
+    if (!this.dragInProgress && (min.width || min.height)) {
+      const scrollbar = this.scrollbarSizes();
+      // the grid with no scrollbar, and what of it is not for the cells: the margins around them
+      const width = this.curWidth + (this.minSized.y ? scrollbar.y : 0);
+      const height = this.curHeight + (this.minSized.x ? scrollbar.x : 0);
+      const ratio = this.$options().rowHeightRatio || 1;
+      const marginWidth = this.curWidth - this.curColWidth * this.columns;
+      const marginHeight = this.curHeight - (this.curRowHeight / ratio) * this.rows;
+      // a grid with no size yet, as a hidden one, has no room for any cell: it is laid out again when it has
+      if (width > 0 && height > 0) {
+        // a scrollbar along one axis takes room from the other, which can then need one too: each is only
+        // ever added, so this ends
+        for (let pass = 0; pass < 3; pass++) {
+          x = x || (min.width > 0 && min.width * this.columns > width - (y ? scrollbar.y : 0) - marginWidth);
+          // the rows that are lower than the smallest height, with rowHeightRatio, and do not all fit at it
+          const room = height - (x ? scrollbar.x : 0) - marginHeight;
+          y = y || (min.height > 0 && (room / this.rows) * ratio < min.height && min.height * this.rows > room);
+        }
+      }
+    }
+    if (x === this.minSized.x && y === this.minSized.y) {
+      return false;
+    }
+    this.minSized = { x, y };
+    for (const [axis, scrolls] of [
+      ['x', x],
+      ['y', y]
+    ] as const) {
+      if (scrolls) {
+        this.renderer.addClass(this.el, 'gridster-scroll-' + axis);
+      } else {
+        this.renderer.removeClass(this.el, 'gridster-scroll-' + axis);
+      }
+    }
+    return true;
+  }
+
+  /** gives the cells that are smaller than minColWidth and minRowHeight that size */
+  private keepMinCellSize(): void {
+    // a grid with no size yet, as a hidden one, has cells of no size: its items wait for it to have one
+    if (this.curWidth <= 0 || this.curHeight <= 0) {
+      return;
+    }
+    const min = this.minCellSize();
+    // during a drag only where no cell is cut off by it: along an axis the grid scrolls already, and for rows
+    // that all fit at that height, which a rowHeightRatio had made lower
+    const ratio = this.$options().rowHeightRatio || 1;
+    if (!this.dragInProgress || this.minSized.x) {
+      this.curColWidth = Math.max(this.curColWidth, min.width);
+    }
+    if (!this.dragInProgress || this.minSized.y) {
+      this.curRowHeight = Math.max(this.curRowHeight, min.height);
+    } else {
+      // as high as fits, when a row the drag added leaves less than the smallest height
+      this.curRowHeight = Math.max(this.curRowHeight, Math.min(min.height, this.curRowHeight / ratio));
+    }
+  }
+
+  calculateLayout(): void {
+    // not in the middle of a drag: it waits for the layout at the end
+    if (this.releaseGutterPending && !this.dragInProgress) {
+      this.releaseScrollbarGutter();
+    }
+    if (this.compact) {
+      this.compact.checkCompact();
+    }
+
+    this.setGridDimensions();
+    this.sizeCells();
+    // a scrollbar that comes or goes with the smallest size of a cell leaves the grid another size inside
+    if (this.settleMinCellSize()) {
+      this.setGridSize();
+      this.sizeCells();
+    }
+    this.keepMinCellSize();
+    const $options = this.$options();
 
     if ($options.setGridSize) {
       this.renderer.addClass(this.el, 'gridSize');

@@ -93,6 +93,7 @@ describe('gridsterRenderer service', () => {
           ...options
         }),
         mobile: false,
+        minSized: { x: false, y: false },
         columns: 4,
         rows: 3,
         curColWidth: 100,

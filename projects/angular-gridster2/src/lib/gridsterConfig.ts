@@ -79,6 +79,13 @@ export type GridsterConfig = {
   scale?: number;
   fixedColWidth?: number;
   fixedRowHeight?: number;
+  /**
+   * For the fit grid type: the smallest width of a column, without the gap, in pixels. A grid with so many
+   * columns that they would be narrower gives them this width and scrolls. Without it, with 0.
+   */
+  minColWidth?: number;
+  /** For the fit grid type: the smallest height of a row, as minColWidth is for the columns */
+  minRowHeight?: number;
   keepFixedHeightInMobile?: boolean;
   keepFixedWidthInMobile?: boolean;
   keepOrderInMobile?: boolean;
@@ -172,6 +179,13 @@ export type GridsterConfig = {
   selectable?: Selectable;
   swap?: boolean;
   swapWhileDragging?: boolean;
+  /**
+   * The items that touch an edge of a resized item grow into the cells it leaves as that edge moves inwards, as
+   * far as each can, and have their own size again as it moves back. With pushResizeItems, which makes them
+   * smaller as the item grows, two items share a width or a height between them. An item that is only partly
+   * beside the edge grows along its whole side, also over free cells that the resized item did not have.
+   */
+  resizeNeighbours?: boolean;
   /**
    * With swap: an item dragged onto several items changes places with all of them. They take the cells it
    * left, each moved by as many cells as the dragged item, the other way, so they keep their arrangement. Only

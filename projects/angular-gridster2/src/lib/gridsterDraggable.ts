@@ -949,7 +949,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     }
     // as far as a pointer reaches: the grid grows by a cell at its edge along an axis it scrolls, else the
     // item stays in the grid as it is
-    const scrolls = GridsterUtils.autoScrollAxes(this.gridster.$options());
+    const scrolls = GridsterUtils.autoScrollAxes(this.gridster.$options(), this.gridster.minSized);
     const columns = scrolls.x ? Math.min(this.gridster.columns + 1, $options.maxCols) : this.gridster.columns;
     const rows = scrolls.y ? Math.min(this.gridster.rows + 1, $options.maxRows) : this.gridster.rows;
     const cell = this.keyboardCell;
@@ -1113,7 +1113,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     const $options = this.gridster.$options();
     const el = this.gridster.el;
     const outer = (value: number | null): number => ($options.outerMargin ? (value ?? this.margin) : 0);
-    const { x: autoScrollsX, y: autoScrollsY } = GridsterUtils.autoScrollAxes(this.gridster.$options());
+    const { x: autoScrollsX, y: autoScrollsY } = GridsterUtils.autoScrollAxes(this.gridster.$options(), this.gridster.minSized);
     // scrollLeft is negative in a right-to-left grid, where left is measured from the right edge
     const minLeft = autoScrollsX ? 0 : Math.abs(el.scrollLeft);
     const minTop = autoScrollsY ? 0 : el.scrollTop;
