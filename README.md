@@ -1,132 +1,211 @@
 # angular-gridster2
 
 [![npm version](https://badge.fury.io/js/angular-gridster2.svg)](https://badge.fury.io/js/angular-gridster2)
-![Node CI](https://github.com/tiberiuzuld/angular-gridster2/actions/workflows/deploy-demo.yml/badge.svg)
+[![Test](https://github.com/tiberiuzuld/angular-gridster2/actions/workflows/test.yml/badge.svg)](https://github.com/tiberiuzuld/angular-gridster2/actions/workflows/test.yml)
+[![Demo](https://github.com/tiberiuzuld/angular-gridster2/actions/workflows/deploy-demo.yml/badge.svg)](https://tiberiuzuld.github.io/angular-gridster2)
 [![downloads](https://img.shields.io/npm/dm/angular-gridster2.svg)](https://www.npmjs.com/package/angular-gridster2)
 [![Donate](https://img.shields.io/badge/Donate-PayPal-green.svg)](https://www.paypal.me/tiberiuzuld)
 
-### Angular implementation of angular-gridster [Demo](http://tiberiuzuld.github.io/angular-gridster2)
+A grid for Angular whose items the user drags, resizes and rearranges: dashboards, boards, page builders.
 
-### Requires Angular 22.x
+**[Try the demo](https://tiberiuzuld.github.io/angular-gridster2)**: every option of the grid is on one page, next
+to a grid that takes it at once, with the config to copy.
 
-### For other Angular versions check the other branches.
+- Drag and resize with the mouse, a touch or the keyboard
+- Items push, swap or compact as others move, or stay put until the drop with an insertion line
+- Fitted, scrolling and fixed grid sizes, right-to-left, a layout for narrow screens
+- Selection of one or several items
+- Drag items from one grid to another, and new items into a grid from the page
+- Layers of items that overlap, with one layer brought to the top to work on it, and groups of items that move
+  together
 
-## Browser support
-
-What Angular supports [here](https://github.com/angular/angular)
+Requires Angular 22. For other Angular versions, use the branch of that version.
 
 ## Install
 
-`npm install angular-gridster2 --save`
-
-## How to use
-
-```javascript
-import {Component} from '@angular/core';
-import {Gridster, GridsterItem} from 'angular-gridster2';
-
-@Component({
-  standalone: true,
-  imports: [Gridster, GridsterItem],
-  ...
-})
+```sh
+npm install angular-gridster2
 ```
 
-```html
-<gridster [options]="options">
-  @for (item of dashboard; track item) {
-  <gridster-item [item]="item">
-    <!-- your content here -->
-  </gridster-item>
-  }
-</gridster>
-```
-
-Initialize a simple dashboard:
+## Use
 
 ```typescript
-   import { GridsterConfig, GridsterItemConfig }  from 'angular-gridster2';
-   options: GridsterConfig;
-   dashboard: GridsterItemConfig[];
+import { Component } from '@angular/core';
+import { Gridster, GridsterConfig, GridsterItem, GridsterItemConfig } from 'angular-gridster2';
 
-   static itemChange(item: GridsterItemConfig, itemComponent) {
-     console.info('itemChanged', item, itemComponent);
-   }
+@Component({
+  selector: 'app-dashboard',
+  imports: [Gridster, GridsterItem],
+  template: `
+    <gridster [options]="options">
+      @for (item of dashboard; track item) {
+        <gridster-item [item]="item">
+          <!-- your content -->
+        </gridster-item>
+      }
+    </gridster>
+  `,
+  // the grid takes the size of its parent
+  styles: ':host { display: block; height: 600px; }'
+})
+export class Dashboard {
+  options: GridsterConfig = {
+    draggable: { enabled: true },
+    resizable: { enabled: true },
+    pushItems: true,
+    itemChangeCallback: item => console.info('moved or resized', item)
+  };
 
-   static itemResize(item: GridsterItemConfig, itemComponent) {
-     console.info('itemResized', item, itemComponent);
-   }
+  dashboard: GridsterItemConfig[] = [
+    { cols: 2, rows: 1, y: 0, x: 0 },
+    { cols: 2, rows: 2, y: 0, x: 2 }
+  ];
 
-   ngOnInit() {
-     this.options = {
-       itemChangeCallback: AppComponent.itemChange,
-       itemResizeCallback: AppComponent.itemResize,
-     };
+  addItem(): void {
+    // with no place of its own, the grid gives it the first free one
+    this.dashboard.push({ cols: 1, rows: 1, y: 0, x: 0 });
+  }
 
-     this.dashboard = [
-       {cols: 2, rows: 1, y: 0, x: 0},
-       {cols: 2, rows: 2, y: 0, x: 2}
-     ];
-   }
+  removeItem(item: GridsterItemConfig): void {
+    this.dashboard.splice(this.dashboard.indexOf(item), 1);
+  }
 
-   changedOptions() {
-     this.options = Object.assign({}, this.options);
-   }
-
-   removeItem(item: GridsterItemConfig) {
-     this.dashboard.splice(this.dashboard.indexOf(item), 1);
-   }
-
-   addItem() {
-     this.dashboard.push({cols: 1, rows: 1, y: 0, x: 0});
-   }
+  changedOptions(): void {
+    // the grid takes new options when it gets a new object
+    this.options = { ...this.options };
+  }
+}
 ```
 
-##### Note: The gridster will take all the available space from the parent. It will not size depending on content. The parent of the component needs to have a size.
+Three things to know:
 
-### Having iFrame in widgets content
+- **The grid fills its parent**, and does not size itself to its content: give the parent a size. `setGridSize`
+  turns that around.
+- **The grid writes the place of an item into the item** (`x`, `y`, `cols`, `rows`) as the user moves it. Save
+  the list to keep a layout.
+- **Change an option by giving a new options object**, as `changedOptions()` does above.
 
-iFrames can interfere with drag/resize of widgets. For a workaround please read [this issue #233](https://github.com/tiberiuzuld/angular-gridster2/issues/233)
+## Options
 
-### Interact with content without dragging
+All the options, with their defaults, are in
+[`gridsterConfig.constant.ts`](projects/angular-gridster2/src/lib/gridsterConfig.constant.ts), and their types in
+[`gridsterConfig.ts`](projects/angular-gridster2/src/lib/gridsterConfig.ts). The
+[demo](https://tiberiuzuld.github.io/angular-gridster2) describes each one where you can try it, and writes the
+config for what you set.
 
-Option 1 (without text selection):
+The ones most setups start from:
+
+| Option                                        | What it does                                                        |
+| --------------------------------------------- | ------------------------------------------------------------------- |
+| `gridType`                                    | how cells get their size: `fit`, `scrollVertical`, `fixed` and more |
+| `draggable.enabled`, `resizable.enabled`      | the user can move and resize items                                  |
+| `draggable.keyboard`, `resizable.keyboard`    | a focused item is moved and resized with the keyboard               |
+| `pushItems`, `swap`, `compactType`            | what the other items do as one moves                                |
+| `draggable.insertLine`                        | nothing moves during a drag: a line shows where the item goes       |
+| `selectable.enabled`                          | items are selected with a press, or with Space on a focused item    |
+| `minCols`, `maxCols`, `minRows`, `maxRows`    | the size of the grid in cells                                       |
+| `margin`, `outerMargin`                       | the space between items and around the grid                         |
+| `displayGrid`                                 | when the lines between cells show                                   |
+| `enableEmptyCellClick`, `enableEmptyCellDrop` | new items from a click on a free cell, or dropped on one            |
+| `mobileBreakpoint`                            | below this width the items stack in one column                      |
+
+An item overrides some of them for itself: `dragEnabled`, `resizeEnabled`, `pushEnabled`, `compactEnabled`,
+`minItemCols`, `maxItemCols`, `minItemRows`, `maxItemRows`, `minItemArea`, `maxItemArea`, `itemAspectRatio`,
+`resizableHandles`, `layerIndex`.
+
+Items with the same `group` move together when one of them is dragged.
+
+## API
+
+`viewChild(Gridster).api`, or the second argument of `options.initCallback`:
+
+| Method                                          | What it does                                                        |
+| ----------------------------------------------- | ------------------------------------------------------------------- |
+| `resize()`                                      | call when the size of the container changes without a window resize |
+| `calculateLayout()`                             | lays the grid out again                                             |
+| `getNextPossiblePosition(item)`                 | puts a free place in the item given; `false` when there is none     |
+| `getFirstPossiblePosition(item)`                | a copy of the item at the first free place                          |
+| `getLastPossiblePosition(item)`                 | a copy of the item at the last free place                           |
+| `getItemComponent(item)`                        | the component of an item                                            |
+| `getSelectedItems()`, `setSelectedItems(items)` | the selection, see `selectable`                                     |
+
+## Recipes
+
+### Content that is used without dragging the item
+
+A press on an element with the class `gridster-item-content` does not drag the item: text there can be selected,
+and links and buttons clicked. The rest of the item drags it.
 
 ```html
-<gridster-item>
-  <div (mousedown)="$event.stopPropagation()" (touchstart)="$event.stopPropagation()">Some content to click without dragging the widget</div>
-  <div class="item-buttons">
-    <button class="drag-handler">
-      <md-icon>open_with</md-icon>
-    </button>
-    <button class="remove-button" (click)="removeItem($event, item)" (touchstart)="removeItem($event, item)">
-      <md-icon>clear</md-icon>
-    </button>
-  </div>
+<gridster-item [item]="item">
+  <div class="gridster-item-content">Text to select, links and buttons</div>
 </gridster-item>
 ```
 
-Option 2 (with text selection):
+To drag by a handle only, set `draggable.ignoreContent`: then only an element with the class `drag-handler`
+drags the item. The names of both classes are options: `draggable.ignoreContentClass` and
+`draggable.dragHandleClass`.
 
 ```html
-<gridster-item>
-  <div class="gridster-item-content">Some content to select and click without dragging the widget</div>
-  <div class="item-buttons">
-    <button class="drag-handler">
-      <md-icon>open_with</md-icon>
-    </button>
-    <button class="remove-button" (click)="removeItem($event, item)" (touchstart)="removeItem($event, item)">
-      <md-icon>clear</md-icon>
-    </button>
-  </div>
+<gridster-item [item]="item">
+  <button class="drag-handler">Move</button>
+  <p>Nothing here drags the item</p>
 </gridster-item>
 ```
 
-### Contributors [here](https://github.com/tiberiuzuld/angular-gridster2/graphs/contributors)
+### Two grids that exchange items
 
-### [![Donate](https://img.shields.io/badge/Donate-PayPal-green.svg)](https://www.paypal.me/tiberiuzuld)
+```typescript
+options: GridsterConfig = {
+  draggable: { enabled: true, dragOut: true }, // its items can leave it
+  acceptItems: true, // it takes the items of other grids
+  items: this.dashboard // the list it shows: the grids move a dropped item between the lists
+};
+```
 
-### License
+### New items dragged in from the page
+
+```typescript
+options: GridsterConfig = {
+  pushItems: true,
+  enableEmptyCellDrop: true,
+  pushItemsOnDrop: true, // the items make room during the drag
+  emptyCellDropCallback: (event, item) => this.dashboard.push(item)
+};
+```
+
+The element dragged in needs `draggable="true"` and data set in its `dragstart`.
+
+### iframes in items
+
+An iframe takes the pointer events over it, which can stop a drag or a resize that passes over one. For a
+workaround see [issue #233](https://github.com/tiberiuzuld/angular-gridster2/issues/233).
+
+## Development
+
+```sh
+npm ci --legacy-peer-deps
+npm start            # the demo, on http://localhost:4200
+npm run test-lib     # unit tests
+npm run build-e2e    # the library and a development build of the demo
+npm run e2e          # browser tests, see e2e/README.md
+npm run lint
+```
+
+The library is in `projects/angular-gridster2`, the demo in `src`. See [CLAUDE.md](CLAUDE.md) for how the code
+is laid out and what to know before changing it.
+
+## Browser support
+
+The browsers [Angular supports](https://angular.dev/reference/versions#browser-support).
+
+## Contributors
+
+[Everyone who contributed](https://github.com/tiberiuzuld/angular-gridster2/graphs/contributors).
+
+[![Donate](https://img.shields.io/badge/Donate-PayPal-green.svg)](https://www.paypal.me/tiberiuzuld)
+
+## License
 
 The MIT License
 

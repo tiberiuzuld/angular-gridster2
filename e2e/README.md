@@ -23,3 +23,25 @@ Keep the image version the same as `@playwright/test` in `package.json`.
 
 Each test can make several checks with `check()`, a soft expect: a failing check is reported with its
 details and the test goes on.
+
+## How the tests drive the demo
+
+- `setup(page, options, items)` opens the demo and gives its grid these options and items. The demo then shows
+  only the grid, as wide and as high as the window. The options are merged over `baseOptions` in `helpers.ts`.
+- `setup()` waits for the grid to settle (`settled()`): the page has drawn and the items have ended their
+  transitions. Use it in place of a fixed wait after a change of the layout.
+- Other tests use the demo as a visitor does: `workbench.spec.ts`, `selection.spec.ts`, `keyboard.spec.ts` and
+  `drag-out.spec.ts`. The demo draws after an event, not in it: wait for what a click changes.
+- Firefox does not deliver pointer events at points outside the window.
+
+## Speed
+
+Every test opens its own page, so the tests of a file run side by side (`fullyParallel`), on three quarters of
+the cores. The whole suite takes about 2.5 minutes on 8 cores.
+
+On CI the tests run one at a time, since some measure timing, and the suite is split into four jobs: each
+browser, in two halves (`--shard`). To run one of them:
+
+```sh
+CI=1 npm run e2e -- --project=firefox --shard=2/2
+```
