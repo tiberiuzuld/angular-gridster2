@@ -6,17 +6,6 @@ app-root {
   overflow-x: hidden;
 }
 
-mat-nav-list {
-  min-width: 200px;
-  width: 20%;
-  border-right: 1px solid grey;
-  overflow: auto;
-}
-
-mat-nav-list .active {
-  background: #afddff;
-}
-
 router-outlet + * {
   width: 100%;
   overflow: auto;
@@ -54,7 +43,10 @@ gridster-item div.button-holder {
   cursor: pointer;
 }
 
-app-parent-dynamic, app-widget-a, app-widget-b, app-widget-c {
+app-parent-dynamic,
+app-widget-a,
+app-widget-b,
+app-widget-c {
   display: flex;
   height: 100%;
   width: 100%;

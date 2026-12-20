@@ -275,7 +275,8 @@ test('#669, #899: a grid whose layout shows and hides its own scrollbar settles'
   const unstable: string[] = [];
   // the widths where the grid keeps the space of the scrollbar, which its content does not need there
   const kept: number[] = [];
-  for (let width = 1190; width <= 1224; width += 2) {
+  // the page is as wide as the window
+  for (let width = 988; width <= 1024; width += 2) {
     await page.setViewportSize({ width, height: 1300 });
     const settled = (await watch(false)).slice(10);
     if (new Set(settled).size > 1) {
@@ -289,7 +290,7 @@ test('#669, #899: a grid whose layout shows and hides its own scrollbar settles'
   check('the grid settles at every window width', unstable.length === 0, unstable);
   check('the grid keeps the space of the scrollbar where it would come and go', kept.length, kept);
   // a layout for a change of the items, once the grid has settled, does not start it again
-  await page.setViewportSize({ width: kept[0] ?? 1206, height: 1300 });
+  await page.setViewportSize({ width: kept[0] ?? 1004, height: 1300 });
   await watch(false);
   const after = await watch(true);
   check('a new layout keeps the grid where it settled', new Set(after).size === 1, after);

@@ -61,7 +61,8 @@ export async function setup(
   route = '',
   cap: { height?: string; width?: string } | null = null
 ): Promise<void> {
-  await page.goto(route, { waitUntil: 'load' });
+  // the page whose grid the tests take over; the demo itself is at ''
+  await page.goto(route || 'fixture', { waitUntil: 'load' });
   await page.waitForSelector('gridster-item');
   await page.evaluate(
     ([options, dashboard, cap]) => {

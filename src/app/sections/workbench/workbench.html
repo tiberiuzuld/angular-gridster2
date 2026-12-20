@@ -1,0 +1,323 @@
+<div class="wb" [class.wb-dark]="dark()" [style.--inspector]="inspectorWidth() + 'px'" [style.--strip]="stripHeight() + 'px'">
+  <header class="wb-bar">
+    <span class="wb-name">gridster2</span>
+    <div class="wb-presets" role="group" aria-label="Start from">
+      @for (preset of presets; track preset.name) {
+        <button
+          type="button"
+          class="wb-preset"
+          [class.wb-on]="isUsed(preset)"
+          [attr.aria-pressed]="isUsed(preset)"
+          [title]="preset.about"
+          (click)="use(preset)"
+        >
+          {{ preset.name }}
+        </button>
+      }
+    </div>
+    <div class="wb-actions">
+      @if (values()['enableEmptyCellDrop']) {
+        <span class="wb-new" draggable="true" (dragstart)="startNew($event)">Drag me onto the grid</span>
+      }
+      <button type="button" (click)="add()">Add item</button>
+      <button type="button" [attr.aria-pressed]="two()" (click)="toggleTwo()">{{ two() ? 'One grid' : 'Two grids' }}</button>
+      <button type="button" (click)="copyLink()">Copy link</button>
+      <button type="button" (click)="toggleTheme()">{{ dark() ? 'Light mode' : 'Dark mode' }}</button>
+      <a class="wb-pages" href="https://github.com/tiberiuzuld/angular-gridster2" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <main class="wb-mat" [class.wb-two]="two()">
+    <gridster [options]="firstOptions()">
+      @for (item of first(); track item.id) {
+        <gridster-item [item]="item">
+          <ng-container *ngTemplateOutlet="cutout; context: { $implicit: item }" />
+        </gridster-item>
+      }
+    </gridster>
+    @if (two()) {
+      <gridster [options]="secondOptions()">
+        @for (item of second(); track item.id) {
+          <gridster-item [item]="item">
+            <ng-container *ngTemplateOutlet="cutout; context: { $implicit: item }" />
+          </gridster-item>
+        }
+      </gridster>
+    }
+  </main>
+
+  <ng-template #cutout let-item>
+    <div class="wb-item">
+      <span class="wb-item-id drag-handler">{{ item.id }}</span>
+      <span class="wb-item-size">{{ moved() >= 0 ? item.cols : '' }} × {{ item.rows }}</span>
+      <button
+        type="button"
+        class="wb-item-remove"
+        [attr.aria-label]="'Remove item ' + item.id"
+        (click)="remove(item)"
+        (pointerdown)="$event.stopPropagation()"
+      >
+        ×
+      </button>
+    </div>
+  </ng-template>
+
+  <div
+    class="wb-edge wb-edge-x"
+    role="separator"
+    tabindex="0"
+    aria-orientation="vertical"
+    aria-label="Width of the options"
+    [attr.aria-valuenow]="inspectorWidth()"
+    (pointerdown)="startResize('inspector', $event)"
+    (keydown)="keyResize('inspector', $event)"
+  ></div>
+  <div
+    class="wb-edge wb-edge-y"
+    role="separator"
+    tabindex="0"
+    aria-orientation="horizontal"
+    aria-label="Height of the panel under the grid"
+    [attr.aria-valuenow]="stripHeight()"
+    (pointerdown)="startResize('strip', $event)"
+    (keydown)="keyResize('strip', $event)"
+  ></div>
+
+  <aside class="wb-inspector" aria-label="Options">
+    <div class="wb-search">
+      <input
+        type="search"
+        placeholder="Search options"
+        aria-label="Search options"
+        [value]="search()"
+        (input)="search.set($any($event.target).value)"
+      />
+      <button type="button" [disabled]="!changedCount()" (click)="reset()">Reset to defaults</button>
+    </div>
+    @for (group of shown(); track group.name) {
+      <details [open]="!!search() || opened().has(group.name)" (toggle)="toggled(group.name, $any($event.target).open)">
+        <summary>
+          {{ group.name }}
+          @if (group.changed) {
+            <span class="wb-count">{{ group.changed }} changed</span>
+          }
+        </summary>
+        @for (option of group.options; track option.path) {
+          <label class="wb-option" [for]="option.path" [class.wb-changed]="isChanged(option)">
+            <span class="wb-option-text">
+              <span class="wb-option-label">{{ option.label }}</span>
+              <code>{{ option.path }}</code>
+              <span class="wb-option-help">{{ option.help }}</span>
+            </span>
+            @switch (option.kind) {
+              @case ('switch') {
+                <input
+                  [id]="option.path"
+                  type="checkbox"
+                  role="switch"
+                  [checked]="value(option)"
+                  (change)="set(option, $any($event.target).checked)"
+                />
+              }
+              @case ('number') {
+                <input
+                  [id]="option.path"
+                  type="number"
+                  [min]="option.min"
+                  [max]="option.max"
+                  [step]="option.step ?? 1"
+                  [placeholder]="option.optional ? 'none' : ''"
+                  [value]="value(option) ?? ''"
+                  (change)="set(option, $any($event.target).value)"
+                />
+              }
+              @case ('text') {
+                <input [id]="option.path" type="text" [value]="value(option)" (change)="set(option, $any($event.target).value)" />
+              }
+              @case ('choice') {
+                <select [id]="option.path" (change)="set(option, $any($event.target).value)">
+                  @for (choice of option.choices; track choice.value) {
+                    <option [value]="choice.value" [selected]="choice.value === value(option)">{{ choice.label }}</option>
+                  }
+                </select>
+              }
+            }
+          </label>
+        }
+      </details>
+    } @empty {
+      <p class="wb-none">No option matches “{{ search() }}”. Try part of its name, like “push”.</p>
+    }
+  </aside>
+
+  <footer class="wb-strip">
+    <div class="wb-strip-head">
+      <div class="wb-tabs" role="tablist">
+        <button type="button" role="tab" [attr.aria-selected]="tab() === 'config'" (click)="tab.set('config')">
+          Config{{ changedCount() ? ', ' + changedCount() + ' changed' : '' }}
+        </button>
+        <button type="button" role="tab" [attr.aria-selected]="tab() === 'events'" (click)="tab.set('events')">
+          Callbacks{{ log().length ? ', ' + log().length + ' calls' : '' }}
+        </button>
+        <button type="button" role="tab" [attr.aria-selected]="tab() === 'items'" (click)="tab.set('items')">Items</button>
+        <button type="button" role="tab" [attr.aria-selected]="tab() === 'api'" (click)="tab.set('api')">API</button>
+      </div>
+      <span class="wb-said" role="status">{{ said() }}</span>
+      @switch (tab()) {
+        @case ('config') {
+          <button type="button" (click)="copyConfig()">Copy config</button>
+        }
+        @case ('events') {
+          <button type="button" [disabled]="!log().length" (click)="clearLog()">Clear the log</button>
+        }
+      }
+    </div>
+    <div class="wb-strip-body" tabindex="0">
+      @switch (tab()) {
+        @case ('config') {
+          @if (!changedCount()) {
+            <p class="wb-none">Your config is the library defaults. Change an option to see it here.</p>
+          }
+          <pre>{{ code() }}</pre>
+        }
+        @case ('events') {
+          <div class="wb-events">
+            <ol class="wb-log">
+              @for (entry of log(); track entry.n) {
+                <li>
+                  <code>{{ entry.name }}</code> {{ entry.text }}
+                </li>
+              } @empty {
+                <li class="wb-none">Every callback of the config is logged here. Drag, resize or add an item to see the calls.</li>
+              }
+            </ol>
+            <dl class="wb-callbacks">
+              @for (event of events; track event.path) {
+                <dt>
+                  <code>{{ event.path }}</code>
+                </dt>
+                <dd>{{ event.help }}</dd>
+              }
+            </dl>
+          </div>
+        }
+        @case ('items') {
+          <div class="wb-items-tab">
+            <div>
+              <div class="wb-api">
+                <button type="button" (click)="add()">Add item</button>
+                <button type="button" [disabled]="!selected().length" (click)="selectNone()">Select none</button>
+                <button type="button" [disabled]="!selected().length" (click)="removeSelected()">
+                  {{ selected().length ? 'Remove ' + selected().length + ' selected' : 'Remove selected' }}
+                </button>
+              </div>
+              <table class="wb-items">
+                <thead>
+                  <tr>
+                    <th scope="col">Item</th>
+                    <th scope="col">Place</th>
+                    <th scope="col">Size</th>
+                    <th scope="col"><span class="wb-hidden">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (list of lists(); track $index) {
+                    @for (item of list(); track item.id) {
+                      <tr [class.wb-edited]="edited()?.item === item">
+                        <th scope="row">{{ item.id }}</th>
+                        <td>{{ moved() >= 0 ? item.x : '' }}, {{ item.y }}</td>
+                        <td>{{ item.cols }} × {{ item.rows }}</td>
+                        <td>
+                          <button
+                            type="button"
+                            [attr.aria-pressed]="edited()?.item === item"
+                            [attr.aria-label]="'Settings of item ' + item.id"
+                            (click)="editedId.set(item.id)"
+                          >
+                            Settings
+                          </button>
+                          <button type="button" [attr.aria-label]="'Remove item ' + item.id" (click)="remove(item)">Remove</button>
+                        </td>
+                      </tr>
+                    }
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (edited(); as one) {
+              <div class="wb-fields">
+                <h3>Settings of item {{ one.item.id }}</h3>
+                @for (field of itemFields; track field.key) {
+                  <div class="wb-field">
+                    <label [for]="'item-' + field.key">
+                      <code>{{ field.key }}</code>
+                    </label>
+                    @switch (field.kind) {
+                      @case ('yesno') {
+                        <select [id]="'item-' + field.key" (change)="setField(field, $any($event.target).value)">
+                          <option value="" [selected]="one.item[field.key] === undefined">Not set</option>
+                          <option value="true" [selected]="one.item[field.key] === true">Yes</option>
+                          <option value="false" [selected]="one.item[field.key] === false">No</option>
+                        </select>
+                      }
+                      @case ('handles') {
+                        <span class="wb-handles" role="group" [attr.aria-label]="field.key">
+                          @for (handle of handles; track handle) {
+                            <label>
+                              <input
+                                type="checkbox"
+                                [id]="'item-handle-' + handle"
+                                [checked]="one.item.resizableHandles?.[handle] ?? true"
+                                (change)="setHandle(handle, $any($event.target).checked)"
+                              />
+                              {{ handle }}
+                            </label>
+                          }
+                        </span>
+                      }
+                      @case ('none') {
+                        <span [id]="'item-' + field.key" class="wb-quiet">a function, set in code</span>
+                      }
+                      @default {
+                        <input
+                          type="number"
+                          [id]="'item-' + field.key"
+                          min="0"
+                          [step]="field.key === 'itemAspectRatio' ? 0.1 : 1"
+                          [placeholder]="field.kind === 'optional' ? 'not set' : ''"
+                          [value]="(moved() >= 0 ? one.item[field.key] : null) ?? ''"
+                          (change)="setField(field, $any($event.target).value)"
+                        />
+                      }
+                    }
+                    <span class="wb-field-help">{{ field.help }}</span>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        }
+        @case ('api') {
+          <p class="wb-none">
+            The api of a grid is <code>viewChild(Gridster).api</code>, or the second argument of <code>options.initCallback</code>. The calls here go
+            to the first grid, with the item chosen in Items where a method takes one.
+          </p>
+          <dl class="wb-methods">
+            @for (method of apiMethods; track method.name) {
+              <dt>
+                <button type="button" [attr.aria-label]="'Call ' + method.name" (click)="call(method.name)">Call</button>
+                <code>{{ method.signature }}</code>
+              </dt>
+              <dd>
+                {{ method.help }}
+                @if (answers()[method.name]; as answer) {
+                  <span class="wb-answer" [attr.data-method]="method.name">Answer: {{ answer }}</span>
+                }
+              </dd>
+            }
+          </dl>
+        }
+      }
+    </div>
+  </footer>
+</div>

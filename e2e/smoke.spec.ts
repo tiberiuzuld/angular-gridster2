@@ -2,27 +2,7 @@ import { test } from '@playwright/test';
 import { check } from './helpers';
 
 test('every demo page loads without errors (dependency update, merged PRs)', async ({ page }) => {
-  const routes = [
-    '',
-    'api',
-    'compact',
-    'displayGrid',
-    'drag',
-    'dynamicWidgets',
-    'emptyCell',
-    'gridEvents',
-    'gridMargins',
-    'gridSizes',
-    'gridTypes',
-    'items',
-    'trackBy',
-    'push',
-    'resize',
-    'swap',
-    'multiLayer',
-    'misc',
-    'rtl'
-  ];
+  const routes = ['', 'fixture', 'dragOut', 'rtl', 'selection', 'keyboard'];
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => {
