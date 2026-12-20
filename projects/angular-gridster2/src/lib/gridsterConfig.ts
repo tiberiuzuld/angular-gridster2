@@ -197,6 +197,18 @@ export type GridsterConfig = {
   disablePushOnResize?: boolean;
   disableAutoPositionOnConflict?: boolean;
   pushDirections?: PushDirections;
+  /**
+   * With pushItems: a pushed item goes back towards its place as far as there is room, cell by cell, as the
+   * item that pushed it moves away. Without it a pushed item stays where it was pushed to until its whole
+   * place is free, which leaves gaps behind a small item dragged over a large one.
+   */
+  pushBackPartially?: boolean;
+  /**
+   * With pushItems: the items further along the way of a pushed item move the same way by as many cells, also
+   * the ones beside its column or row, so they keep their place relative to it: as a row or a column added at
+   * that place. Each as far as it can: an item that cannot be pushed, or has no room, stays.
+   */
+  pushLine?: boolean;
   pushResizeItems?: boolean;
   displayGrid?: displayGrids;
   disableWindowResize?: boolean;

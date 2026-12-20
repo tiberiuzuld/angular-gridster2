@@ -338,6 +338,18 @@ export const groups: Group[] = [
         help: 'A dragged or resized item can push the items in its way to the left.',
         kind: 'switch'
       },
+      {
+        path: 'pushBackPartially',
+        label: 'Push back partially',
+        help: 'With pushItems: a pushed item goes back towards its place as far as there is room, cell by cell, as the item that pushed it moves away. Without it a pushed item stays where it was pushed to until its whole place is free, which leaves gaps behind a small item dragged over a large one',
+        kind: 'switch'
+      },
+      {
+        path: 'pushLine',
+        label: 'Push line',
+        help: 'With pushItems: the items further along the way of a pushed item move the same way by as many cells, also the ones beside its column or row, so they keep their place relative to it: as a row or a column added at that place. An item that cannot be pushed, or has no room, stays',
+        kind: 'switch'
+      },
       { path: 'pushResizeItems', label: 'Push resize items', help: 'On resize of item will shrink adjacent items', kind: 'switch' },
       {
         path: 'resizeNeighbours',

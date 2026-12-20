@@ -101,6 +101,7 @@ The ones most setups start from:
 | `draggable.enabled`, `resizable.enabled`      | the user can move and resize items                                      |
 | `draggable.keyboard`, `resizable.keyboard`    | a focused item is moved and resized with the keyboard                   |
 | `pushItems`, `swap`, `compactType`            | what the other items do as one moves                                    |
+| `pushBackPartially`, `pushLine`               | with `pushItems`: pushed items come back cell by cell, or move as a row |
 | `draggable.insertLine`                        | nothing moves during a drag: a line shows where the item goes           |
 | `selectable.enabled`                          | items are selected with a press, or with Space on a focused item        |
 | `minCols`, `maxCols`, `minRows`, `maxRows`    | the size of the grid in cells                                           |

@@ -216,6 +216,8 @@ test('#726: with resizeNeighbours the item beside a resized one takes the room i
   await page.mouse.move(edge.x - 1.5 * g.curColWidth, edge.y, { steps: 12 });
   await page.waitForTimeout(100);
   check('during the resize the item beside it has the columns it left', (await sizes()) === '1:0 2 | 2:2 4', await sizes());
+  // it moves to its new size with a transition
+  await settled(page);
   const shown = await item(page, 2);
   const first = await item(page, 1);
   check(

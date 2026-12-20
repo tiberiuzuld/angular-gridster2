@@ -9,7 +9,13 @@ export class GridsterPush {
   private pushedItems: GridsterItem[] = [];
   private pushedItemsTemp: GridsterItem[] = [];
   private pushedItemsTempPath: { x: number; y: number }[][] = [];
-  private pushedItemsPath: { x: number; y: number }[][] = [];
+  /**
+   * for each pushed item the places it had, from its own to the one it has now. With pushBackPartially also
+   * the cells between two of them, marked as a step: places it can go back to, which no push put it at.
+   * back marks a place in the cells the moved item left, see tryBack(): no item goes along with it there.
+   * went marks the place an item had by going along with a line, see alignLine(): no push put it there
+   */
+  private pushedItemsPath: { x: number; y: number; step?: boolean; back?: boolean; went?: boolean }[][] = [];
   private gridster: Gridster;
   private pushedItemsOrder: GridsterItem[];
   private tryPattern: {
@@ -24,10 +30,13 @@ export class GridsterPush {
     fromSouth: [this.tryNorth, this.tryEast, this.tryWest]
   };
   private iteration = 0;
+  private lineRounds = 0;
   /** where each pushed item was last reported to be, see report() */
   private readonly shown = new Map<GridsterItem, { x: number; y: number }>();
   private previous?: { x: number; y: number };
   private readonly activePushes = new Set<GridsterItem>();
+  /** with pushLine: the items that went along with pushed items, see alignLine() */
+  private readonly followers = new Map<GridsterItem, { x: number; y: number }>();
   /** an item is inserted, see Draggable.insertLine: what it lands on only moves that way, down or to the end */
   private inserting: 'south' | 'east' | null = null;
 
@@ -59,10 +68,15 @@ export class GridsterPush {
       this.iteration = 0;
       this.inserting = insert;
       const pushed = this.push(this.gridsterItem, insert === 'south' ? this.fromNorth : insert === 'east' ? this.fromWest : direction);
-      this.inserting = null;
       if (!pushed) {
+        // the moved item goes back to a place it had: the line follows in checkPushBack(), once it is there
         this.restoreTempItems();
+      } else if (this.group() === undefined) {
+        // the other items of a dragged group get their places after this, see GridsterDraggable.placeGroup():
+        // then the line follows in checkPushBack(), and does not take the cells they go to
+        this.alignLine();
       }
+      this.inserting = null;
       this.pushedItemsOrder = [];
       this.pushedItemsTemp = [];
       this.pushedItemsTempPath = [];
@@ -90,8 +104,16 @@ export class GridsterPush {
       pushedItem.$item().y = pushedItem.item().y || 0;
       pushedItem.setSize();
     }
+    for (const follower of this.followers.keys()) {
+      if (this.gridster.grid.includes(follower)) {
+        follower.$item().x = follower.item().x || 0;
+        follower.$item().y = follower.item().y || 0;
+        follower.setSize();
+      }
+    }
     this.pushedItems = [];
     this.pushedItemsPath = [];
+    this.followers.clear();
     // back to their own places
     this.report();
     this.shown.clear();
@@ -108,10 +130,57 @@ export class GridsterPush {
         pushedItem.checkItemChanges(pushedItem.$item(), pushedItem.item());
       }
     }
+    const followers = [...this.followers.keys()].filter(item => !this.pushedItems.includes(item) && this.gridster.grid.includes(item));
+    // one that the grid or the app does not take where it went goes to its own place, and so do the ones in
+    // its way there: none is saved on another
+    for (let round = 0, back = true; back && round <= followers.length; round++) {
+      back = false;
+      for (const follower of followers) {
+        const $item = follower.$item();
+        const own = { x: follower.item().x || 0, y: follower.item().y || 0 };
+        const away = $item.x !== own.x || $item.y !== own.y;
+        const onOther = (): boolean => followers.some(other => other !== follower && this.gridster.checkCollisionTwoItems(other.$item(), $item));
+        if (away && (this.gridster.checkCollision($item) || onOther())) {
+          $item.x = own.x;
+          $item.y = own.y;
+          // its own place can be taken by now, by a pushed item: then the next place that is free
+          // (the others that went along are sent back in turn, below)
+          const taken = this.gridster.grid.some(
+            other => other !== follower && !followers.includes(other) && this.gridster.checkCollisionTwoItems(other.$item(), $item)
+          );
+          if (taken) {
+            this.gridster.getNextPossiblePosition($item);
+          }
+          follower.setSize();
+          back = true;
+        } else if (!away && onOther()) {
+          // one that is on the place another has gone back to
+          for (const other of followers) {
+            if (other !== follower && this.gridster.checkCollisionTwoItems(other.$item(), $item)) {
+              other.$item().x = other.item().x || 0;
+              other.$item().y = other.item().y || 0;
+              other.setSize();
+              back = true;
+            }
+          }
+        }
+      }
+    }
+    for (const follower of followers) {
+      follower.checkItemChanges(follower.$item(), follower.item());
+    }
+    // an item that the app does not take where it was pushed to is sent back to its own place, see
+    // GridsterItem.checkItemChanges(): where another item is by now, it gets the next place that is free
+    for (const item of [...this.pushedItems, ...followers]) {
+      if (this.gridster.grid.includes(item) && this.gridster.findItemWithItem(item.$item()) && this.gridster.getNextPossiblePosition(item.$item())) {
+        item.checkItemChanges(item.$item(), item.item());
+      }
+    }
     // an item the drop sends back, as one its new place is not valid for
     this.report();
     this.pushedItems = [];
     this.pushedItemsPath = [];
+    this.followers.clear();
     this.shown.clear();
   }
 
@@ -123,9 +192,11 @@ export class GridsterPush {
         change = true;
       }
     }
-    if (change) {
+    // the items that went along come back with them, which can make room for more
+    if (change || (this.alignLine() && this.lineRounds++ < 100)) {
       this.checkPushBack();
     } else {
+      this.lineRounds = 0;
       this.report();
     }
   }
@@ -145,7 +216,7 @@ export class GridsterPush {
       return;
     }
     const moved: [GridsterItem, { x: number; y: number }][] = [];
-    for (const item of new Set([...this.pushedItems, ...this.shown.keys()])) {
+    for (const item of new Set([...this.pushedItems, ...this.followers.keys(), ...this.shown.keys()])) {
       if (!this.gridster.grid.includes(item)) {
         // taken away during the drag
         continue;
@@ -258,7 +329,7 @@ export class GridsterPush {
       !!left && $item.x < left.x + moving.cols && $item.x + $item.cols > left.x && $item.y < left.y + moving.rows && $item.y + $item.rows > left.y;
     if (intoLeftCells && !this.gridster.checkGridCollision($item) && !this.gridster.findItemWithItem($item)) {
       gridsterItemCollide.setSize();
-      this.addToPushed(gridsterItemCollide);
+      this.addToPushed(gridsterItemCollide, true);
       return true;
     }
     this.removeFromTempPushed(gridsterItemCollide);
@@ -356,20 +427,164 @@ export class GridsterPush {
     }
   }
 
-  private addToPushed(gridsterItem: GridsterItem): void {
-    if (this.pushedItems.indexOf(gridsterItem) < 0) {
-      this.pushedItems.push(gridsterItem);
-      this.pushedItemsPath.push([
-        { x: gridsterItem.item().x || 0, y: gridsterItem.item().y || 0 },
-        { x: gridsterItem.$item().x, y: gridsterItem.$item().y }
-      ]);
-    } else {
-      const i = this.pushedItems.indexOf(gridsterItem);
-      this.pushedItemsPath[i].push({
-        x: gridsterItem.$item().x,
-        y: gridsterItem.$item().y
-      });
+  private addToPushed(gridsterItem: GridsterItem, back = false): void {
+    let i = this.pushedItems.indexOf(gridsterItem);
+    if (i < 0) {
+      i = this.pushedItems.push(gridsterItem) - 1;
+      const own = { x: gridsterItem.item().x || 0, y: gridsterItem.item().y || 0 };
+      // one that went along with a line was pushed from there, see alignLine()
+      const went = this.followers.get(gridsterItem);
+      this.pushedItemsPath.push(went && (went.x !== own.x || went.y !== own.y) ? [own, { ...went, went: true }] : [own]);
     }
+    const path = this.pushedItemsPath[i];
+    const place = { x: gridsterItem.$item().x, y: gridsterItem.$item().y };
+    if (this.gridster.$options().pushBackPartially) {
+      // each cell on the way: the item goes back as far as there is room, see checkPushedItem (#432)
+      const last = path[path.length - 1];
+      let { x, y } = last;
+      while (x !== place.x || y !== place.y) {
+        if (x !== place.x) {
+          x += Math.sign(place.x - x);
+        } else {
+          y += Math.sign(place.y - y);
+        }
+        if (x !== place.x || y !== place.y) {
+          path.push(back ? { x, y, step: true, back } : { x, y, step: true });
+        }
+      }
+    }
+    path.push(back ? { ...place, back } : place);
+  }
+
+  /**
+   * With pushLine: the items further along the way of a pushed item are moved the same way by as many cells,
+   * so they keep their place beside it, as with a row or a column added there (#635). Worked out anew from
+   * where the pushed items are now, so these items also come back with them. Each as it can: one that cannot
+   * be pushed, or has no room, stays where it is. So does one whose own place the moved item has taken since:
+   * it is out of its way, as an item it pushed aside, and a drop saves it there.
+   * @returns whether an item got another place
+   */
+  /**
+   * The group of a dragged item, see GridsterItemConfig.group: its other items move with it. Undefined for
+   * none, and on a resize, where the items of the group beside the item are pushed as any item
+   */
+  private group(): string | number | undefined {
+    // an item that comes in from outside the grid has no object of the app, see GridsterGuest
+    return this.allowPushBack ? ((this.gridsterItem as Partial<GridsterItem>).item?.().group ?? undefined) : undefined;
+  }
+
+  private alignLine(): boolean {
+    const gridster = this.gridster;
+    if (!gridster.$options().pushLine && !this.followers.size) {
+      return false;
+    }
+    const on = gridster.$options().pushLine && !this.inserting;
+    const group = this.group();
+    const layer = (item: GridsterItem): number => item.$item().layerIndex ?? gridster.$options().defaultLayerIndex;
+    const leaders = on
+      ? this.pushedItems.filter((item, i) => {
+          const path = this.pushedItemsPath[i];
+          return !path[path.length - 1].back && gridster.grid.includes(item);
+        })
+      : [];
+    const wanted = new Map<GridsterItem, { x: number; y: number }>();
+    for (const item of gridster.grid) {
+      const own = item.item();
+      const grouped = group !== undefined && own.group === group;
+      if (item === this.gridsterItem || grouped || this.pushedItems.includes(item) || !GridsterPush.canBePushed(item)) {
+        continue;
+      }
+      const place = { x: own.x || 0, y: own.y || 0 };
+      const $item = item.$item();
+      // not one that a resize has made smaller: GridsterPushResize has its place
+      if ((own.cols !== undefined && own.cols !== $item.cols) || (own.rows !== undefined && own.rows !== $item.rows)) {
+        continue;
+      }
+      if ($item.x === place.x && $item.y === place.y) {
+        // at its own place: where it went before does not count anymore
+        this.followers.delete(item);
+      }
+      // only one that is where this left it, or at its own place, as one that was pushed since and came back:
+      // another place is from something else, as a swap
+      const last = this.followers.get(item) ?? place;
+      if (($item.x !== last.x || $item.y !== last.y) && ($item.x !== place.x || $item.y !== place.y)) {
+        this.followers.delete(item);
+        continue;
+      }
+      const by = { x: 0, y: 0 };
+      for (const leader of leaders) {
+        if (gridster.$options().allowMultiLayer && layer(leader) !== layer(item)) {
+          continue;
+        }
+        const from = { x: leader.item().x || 0, y: leader.item().y || 0 };
+        const $leader = leader.$item();
+        const dx = $leader.x - from.x;
+        const dy = $leader.y - from.y;
+        // from where the pushed item started on, the way it went
+        const beyondX = dx > 0 ? place.x >= from.x : dx < 0 && place.x + $item.cols <= from.x + $leader.cols;
+        const beyondY = dy > 0 ? place.y >= from.y : dy < 0 && place.y + $item.rows <= from.y + $leader.rows;
+        if (beyondX && Math.abs(dx) > Math.abs(by.x)) {
+          by.x = dx;
+        }
+        if (beyondY && Math.abs(dy) > Math.abs(by.y)) {
+          by.y = dy;
+        }
+      }
+      if (by.x || by.y || this.followers.has(item)) {
+        wanted.set(item, { x: place.x + by.x, y: place.y + by.y });
+      }
+    }
+    // each towards its place cell by cell, as far as the cells are free: it does not jump over an item that
+    // stays. One that waits for another to make room goes on in a later round
+    let changed = false;
+    const free = ($item: ReturnType<GridsterItem['$item']>, x: number, y: number): boolean => {
+      const from = { x: $item.x, y: $item.y };
+      $item.x = x;
+      $item.y = y;
+      // not onto the own place of a pushed item either: that one could not come back, and the two would wait
+      // for each other
+      const held = this.pushedItems.some(pushed => {
+        // not one the app took away during the drag, and not one of another layer, which shares cells
+        if (
+          !gridster.grid.includes(pushed) ||
+          (gridster.$options().allowMultiLayer && layer(pushed) !== ($item.layerIndex ?? gridster.$options().defaultLayerIndex))
+        ) {
+          return false;
+        }
+        const own = pushed.item();
+        const cells = { x: own.x || 0, y: own.y || 0, cols: pushed.$item().cols, rows: pushed.$item().rows };
+        return $item.x < cells.x + cells.cols && $item.x + $item.cols > cells.x && $item.y < cells.y + cells.rows && $item.y + $item.rows > cells.y;
+      });
+      if (held || gridster.checkGridCollision($item) || gridster.findItemWithItem($item)) {
+        $item.x = from.x;
+        $item.y = from.y;
+        return false;
+      }
+      return true;
+    };
+    for (let round = 0, moved = true; moved && round <= wanted.size; round++) {
+      moved = false;
+      for (const [item, place] of wanted) {
+        const $item = item.$item();
+        const own = item.item();
+        // home is home: straight to its own place when that is free, whatever is on the way
+        let went =
+          place.x === (own.x || 0) && place.y === (own.y || 0) && ($item.x !== place.x || $item.y !== place.y) && free($item, place.x, place.y);
+        while ($item.x !== place.x || $item.y !== place.y) {
+          const stepX = $item.x !== place.x && free($item, $item.x + Math.sign(place.x - $item.x), $item.y);
+          if (!stepX && !($item.y !== place.y && free($item, $item.x, $item.y + Math.sign(place.y - $item.y)))) {
+            break;
+          }
+          went = true;
+        }
+        if (went) {
+          item.setSize();
+          this.followers.set(item, { x: $item.x, y: $item.y });
+          moved = changed = true;
+        }
+      }
+    }
+    return changed;
   }
 
   private removeFromPushed(i: number): void {
@@ -379,11 +594,21 @@ export class GridsterPush {
     }
   }
 
+  /** whether a path has no place left that a push put the item at: it is at its own, or where it went along to */
+  private notPushed(path: { went?: boolean }[]): boolean {
+    return path.length < 2 || (path.length === 2 && !!path[1].went);
+  }
+
   private removeFromPushedItem(gridsterItem: GridsterItem): void {
     const i = this.pushedItems.indexOf(gridsterItem);
     if (i > -1) {
-      this.pushedItemsPath[i].pop();
-      if (this.pushedItemsPath[i].length < 2) {
+      const path = this.pushedItemsPath[i];
+      path.pop();
+      // with the cells on the way to it
+      while (path.length && path[path.length - 1].step) {
+        path.pop();
+      }
+      if (this.notPushed(path)) {
         this.removeFromPushed(i);
       }
     }
@@ -405,13 +630,15 @@ export class GridsterPush {
       if (!this.gridster.findItemWithItem(pushedItem.$item())) {
         pushedItem.setSize();
         path.splice(j + 1, path.length - j - 1);
+        // the place it has now
+        delete path[j].step;
         change = true;
       } else {
         pushedItem.$item().x = x;
         pushedItem.$item().y = y;
       }
     }
-    if (path.length < 2) {
+    if (this.notPushed(path)) {
       this.removeFromPushed(i);
     }
     return change;

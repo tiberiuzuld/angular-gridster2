@@ -134,6 +134,8 @@ export const GridsterConfigService: GridsterConfig = {
   disablePushOnDrag: false, // disable push on drag
   disablePushOnResize: false, // disable push on resize
   pushDirections: { north: true, east: true, south: true, west: true }, // control the directions items are pushed
+  pushBackPartially: false, // a pushed item goes back towards its place as far as there is room
+  pushLine: false, // the items further along the way of a pushed item move with it, as a row or column added there
   pushResizeItems: false, // on resize of item will shrink adjacent items
   resizeNeighbours: false, // the items that touch an edge of a resized item grow into the cells it leaves
   displayGrid: DisplayGrid.OnDragAndResize, // display background grid of rows and columns

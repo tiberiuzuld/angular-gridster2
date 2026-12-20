@@ -604,6 +604,9 @@ export class GridsterResizable implements KeyboardInteraction {
       if (!this.hasRatio) {
         this.resizeTowards(blocked, direction);
       }
+      // what the size that was asked for pushed goes back, with the items that went along, see pushLine
+      this.pushResize.checkPushBack();
+      this.push.checkPushBack();
       this.neighbours?.follow();
       return false;
     }

@@ -793,3 +793,68 @@ test('#387: with dragGrowThreshold the grid adds a row before the dragged item t
     await grid(page)
   );
 });
+
+test('#432: with pushBackPartially a pushed item comes back cell by cell as the dragged item moves away', async ({ page }) => {
+  await setup(
+    page,
+    fixedGrid({ pushBackPartially: true, minRows: 6, maxRows: 6, pushDirections: { north: false, east: false, south: true, west: false } }),
+    [
+      { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+      { id: 2, x: 1, y: 0, cols: 2, rows: 3 }
+    ]
+  );
+  const g = await grid(page);
+  const row = g.curRowHeight;
+  const places = async () =>
+    (await items(page))
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map(i => `${i.id}:${i.x},${i.y}`)
+      .join(' | ');
+  const p = await press(page, 1);
+  // onto the large item, and two rows down in it
+  await page.mouse.move(p.x + g.curColWidth, p.y, { steps: 8 });
+  await page.mouse.move(p.x + g.curColWidth, p.y + 2 * row, { steps: 12 });
+  await page.waitForTimeout(100);
+  check('the large item is pushed below the dragged one', (await places()) === '1:1,2 | 2:1,3', await places());
+  // a row back up
+  await page.mouse.move(p.x + g.curColWidth, p.y + row, { steps: 8 });
+  await page.waitForTimeout(100);
+  check('and follows it back up by a row', (await places()) === '1:1,1 | 2:1,2', await places());
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  check('the drop keeps both there', (await places()) === '1:1,1 | 2:1,2', await places());
+  check('with no overlap', !overlaps(await items(page)).length, overlaps(await items(page)));
+});
+
+test('#635: with pushLine the items of the rows below a pushed item move down with it, and come back', async ({ page }) => {
+  await setup(page, fixedGrid({ pushLine: true, pushDirections: { north: false, east: false, south: true, west: false } }), [
+    { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+    { id: 2, x: 0, y: 1, cols: 1, rows: 1 },
+    { id: 3, x: 2, y: 1, cols: 1, rows: 1 },
+    { id: 4, x: 2, y: 0, cols: 1, rows: 1 }
+  ]);
+  const g = await grid(page);
+  const places = async () =>
+    (await items(page))
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map(i => `${i.id}:${i.x},${i.y}`)
+      .join(' | ');
+  const p = await press(page, 1);
+  await page.mouse.move(p.x, p.y + g.curRowHeight, { steps: 10 });
+  await page.waitForTimeout(100);
+  check(
+    'the item beside the pushed one moves down with it; the one above stays',
+    (await places()) === '1:0,1 | 2:0,2 | 3:2,2 | 4:2,0',
+    await places()
+  );
+  // away to the side: both are back
+  await page.mouse.move(p.x + g.curColWidth, p.y, { steps: 10 });
+  await page.waitForTimeout(100);
+  check('they come back when the dragged item leaves', (await places()) === '1:1,0 | 2:0,1 | 3:2,1 | 4:2,0', await places());
+  await page.mouse.move(p.x, p.y + g.curRowHeight, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  check('the drop keeps the row that was made', (await places()) === '1:0,1 | 2:0,2 | 3:2,2 | 4:2,0', await places());
+});
