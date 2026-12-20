@@ -494,10 +494,15 @@ export class GridsterDraggable implements KeyboardInteraction {
       if (this.collision) {
         // the cell the item would take over the other one, see makeDrag()
         this.collisionCell = { x: $item.x, y: $item.y };
-        $item.x = this.positionXBackup;
-        $item.y = this.positionYBackup;
         if ($options.draggable.dropOverItems && this.collision !== true && this.collision.$item()) {
+          $item.x = this.positionXBackup;
+          $item.y = this.positionYBackup;
           this.gridster.movingItem = null;
+        } else if (this.moveTowards(this.collisionCell)) {
+          this.path.push({
+            x: $item.x,
+            y: $item.y
+          });
         }
       } else {
         this.path.push({
@@ -513,6 +518,34 @@ export class GridsterDraggable implements KeyboardInteraction {
       this.collision = false;
     }
     this.gridster.previewStyle(true);
+  }
+
+  /**
+   * A move of more than a cell that ends on a place the item cannot take: the item goes as far along the way
+   * there as it is free, up to what is in the way, and not back to where it was. With small cells one move of
+   * the pointer crosses many of them, and the item would stop that far short of its neighbour (#404).
+   * @returns whether the item left its place
+   */
+  private moveTowards(cell: { x: number; y: number }): boolean {
+    const $item = this.gridsterItem.$item();
+    const reached = { x: this.positionXBackup, y: this.positionYBackup };
+    const x = cell.x - reached.x;
+    const y = cell.y - reached.y;
+    const steps = Math.max(Math.abs(x), Math.abs(y));
+    let moved = false;
+    for (let step = 1; step < steps; step++) {
+      $item.x = this.positionXBackup + Math.round((x * step) / steps);
+      $item.y = this.positionYBackup + Math.round((y * step) / steps);
+      if (this.gridster.checkCollision($item)) {
+        break;
+      }
+      reached.x = $item.x;
+      reached.y = $item.y;
+      moved = true;
+    }
+    $item.x = reached.x;
+    $item.y = reached.y;
+    return moved;
   }
 
   toggle(): void {

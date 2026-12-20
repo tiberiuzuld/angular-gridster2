@@ -255,8 +255,9 @@ describe('GridsterPush', () => {
     it('moves the item it lands on only into the cells the dragged item left', () => {
       // a fast move from row 0 onto the 3-row item at rows 2-4: above it is rows 1-3, which the drag never left
       const items = [tile(0, 0), tile(0, 2, 1, 3)];
+      // the dragged item goes as far as it is free, to row 1 (#404)
       drag(items, 0, [[0, 4]], { ...vertical, minRows: 5, maxRows: 5 });
-      expect(items.map(i => i.y)).toEqual([0, 2]);
+      expect(items.map(i => i.y)).toEqual([1, 2]);
     });
 
     it('does not push a third item to make room for the item it lands on', () => {

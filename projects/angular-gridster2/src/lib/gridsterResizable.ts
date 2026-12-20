@@ -568,10 +568,13 @@ export class GridsterResizable implements KeyboardInteraction {
     if (this.hasRatio && enforceRatio) {
       this.enforceAspectRatio();
     }
-    this.pushResize.pushItems(direction);
-    this.push.pushItems(direction, this.gridster.$options().disablePushOnResize);
-    if (this.gridster.checkCollision(this.gridsterItem.$item(), true)) {
+    if (!this.fits(direction)) {
+      const $item = this.gridsterItem.$item();
+      const blocked = { x: $item.x, y: $item.y, cols: $item.cols, rows: $item.rows };
       this.resetItem(this.hasRatio);
+      if (!this.hasRatio) {
+        this.resizeTowards(blocked, direction);
+      }
       return false;
     }
     this.gridster.previewStyle();
@@ -579,6 +582,64 @@ export class GridsterResizable implements KeyboardInteraction {
     this.push.checkPushBack();
     return true;
   };
+
+  /** Pushes what the item's new size lands on, and tells whether the item can take that size */
+  private fits(direction: string): boolean {
+    this.pushResize.pushItems(direction);
+    this.push.pushItems(direction, this.gridster.$options().disablePushOnResize);
+    return !this.gridster.checkCollision(this.gridsterItem.$item(), true);
+  }
+
+  /**
+   * A resize of more than a cell that ends on a size the item cannot take: the item grows as far towards it as
+   * it can, up to what is in the way, and does not stay as it was. With small cells one move of the pointer
+   * crosses many of them, and the item would stop that far short of its neighbour (#404).
+   */
+  private resizeTowards(blocked: { x: number; y: number; cols: number; rows: number }, direction: string): void {
+    const $item = this.gridsterItem.$item();
+    const from = { ...this.itemBackup };
+    // the edges move, each by whole cells, so the ones that stay do not shift by a rounding
+    const left = blocked.x - from.x;
+    const top = blocked.y - from.y;
+    const right = blocked.x + blocked.cols - from.x - from.cols;
+    const bottom = blocked.y + blocked.rows - from.y - from.rows;
+    const steps = Math.max(Math.abs(left), Math.abs(top), Math.abs(right), Math.abs(bottom));
+    const reached = { ...from };
+    for (let step = 1; step < steps; step++) {
+      $item.x = from.x + Math.round((left * step) / steps);
+      $item.y = from.y + Math.round((top * step) / steps);
+      $item.cols = from.x + from.cols + Math.round((right * step) / steps) - $item.x;
+      $item.rows = from.y + from.rows + Math.round((bottom * step) / steps) - $item.y;
+      if (!this.fits(direction)) {
+        break;
+      }
+      this.pushResize.checkPushBack();
+      this.push.checkPushBack();
+      reached.x = $item.x;
+      reached.y = $item.y;
+      reached.cols = $item.cols;
+      reached.rows = $item.rows;
+    }
+    $item.x = reached.x;
+    $item.y = reached.y;
+    $item.cols = reached.cols;
+    $item.rows = reached.rows;
+    if (reached.x !== from.x) {
+      this.left = this.gridster.positionXToPixels(reached.x);
+      this.setItemLeft(this.left);
+    }
+    if (reached.y !== from.y) {
+      this.top = this.gridster.positionYToPixels(reached.y);
+      this.setItemTop(this.top);
+    }
+    if (reached.cols !== from.cols) {
+      this.setItemWidth(this.gridster.positionXToPixels(reached.cols) - this.margin);
+    }
+    if (reached.rows !== from.rows) {
+      this.setItemHeight(this.gridster.positionYToPixels(reached.rows) - this.margin);
+    }
+    this.gridster.previewStyle();
+  }
 
   private getNewNorthPosition = (e: MouseEvent): number => {
     this.top = e.clientY + this.offsetTop - this.diffTop;

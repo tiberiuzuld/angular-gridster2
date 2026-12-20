@@ -460,3 +460,46 @@ test('#480: draggable.axis keeps a drag with the mouse to one axis', async ({ pa
   });
   check('it drops two rows down in its own column', dropped.x === 1 && dropped.y === 2, dropped);
 });
+
+test('#404: a drag blocked by an item stops against it, in a grid of small cells', async ({ page }) => {
+  const small = fixedGrid({
+    fixedColWidth: 10,
+    fixedRowHeight: 10,
+    margin: 0,
+    minCols: 60,
+    maxCols: 60,
+    minRows: 40,
+    maxRows: 40,
+    pushItems: false,
+    displayGrid: 'none'
+  });
+  await setup(page, small, [
+    { id: 1, x: 0, y: 0, cols: 10, rows: 10 },
+    { id: 2, x: 30, y: 0, cols: 5, rows: 30 }
+  ]);
+  // one move of the pointer, well into the other item
+  let p = await press(page, 1);
+  await page.mouse.move(p.x + 330, p.y);
+  await page.waitForTimeout(100);
+  let it = await item(page, 1);
+  check('the item goes up to the other one', it.x === 20 && it.y === 0, it);
+  await page.mouse.move(p.x + 340, p.y);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  it = await item(page, 1);
+  check('and is dropped there', it.x === 20 && it.y === 0, it);
+
+  // on a diagonal it stops where the way there is taken
+  await setup(page, small, [
+    { id: 1, x: 0, y: 0, cols: 10, rows: 10 },
+    { id: 2, x: 30, y: 0, cols: 5, rows: 30 }
+  ]);
+  p = await press(page, 1);
+  await page.mouse.move(p.x + 300, p.y + 150);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const after = await items(page);
+  it = after.find(i => i.id === 1)!;
+  check('a diagonal move stops on the way', it.x === 20 && it.y === 10, it);
+  check('with no overlap', !overlaps(after).length, overlaps(after));
+});

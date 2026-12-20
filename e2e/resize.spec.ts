@@ -140,3 +140,47 @@ test('#886: an item is resized and put back with the keyboard, and a screen read
   it = await item(page, 1);
   check('Escape puts it back', it.cols === 2 && it.rows === 2 && !(await grid(page)).dragInProgress, it);
 });
+
+test('#404: a resize blocked by an item stops against it, in a grid of small cells', async ({ page }) => {
+  const small = fixedGrid({
+    fixedColWidth: 10,
+    fixedRowHeight: 10,
+    margin: 0,
+    minCols: 60,
+    maxCols: 60,
+    minRows: 40,
+    maxRows: 40,
+    pushItems: false,
+    displayGrid: 'none'
+  });
+  await setup(page, small, [
+    { id: 1, x: 10, y: 0, cols: 5, rows: 5 },
+    { id: 2, x: 30, y: 0, cols: 5, rows: 20 },
+    { id: 3, x: 0, y: 0, cols: 3, rows: 20 }
+  ]);
+  // the east edge, in one move of the pointer well into item 2
+  let it = await item(page, 1);
+  await page.mouse.move(it.rect.right - 2, it.rect.top + 25);
+  await page.mouse.down();
+  await page.mouse.move(it.rect.right + 230, it.rect.top + 25);
+  await page.waitForTimeout(100);
+  it = await item(page, 1);
+  check('the east edge goes up to the other item', it.x === 10 && it.cols === 20, it);
+  check('and the element has that size', Math.abs(it.rect.width - 200) < 1, it.rect);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  it = await item(page, 1);
+  check('and stays there', it.x === 10 && it.cols === 20, it);
+
+  // the west edge, well into item 3
+  await page.mouse.move(it.rect.left + 2, it.rect.top + 25);
+  await page.mouse.down();
+  await page.mouse.move(it.rect.left - 90, it.rect.top + 25);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const after = await items(page);
+  it = after.find(i => i.id === 1)!;
+  check('the west edge goes up to the other item', it.x === 3 && it.cols === 27, it);
+  check('and the element is there', Math.abs(it.rect.width - 270) < 1, it.rect);
+  check('with no overlap', !overlaps(after).length, overlaps(after));
+});
