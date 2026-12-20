@@ -23,6 +23,13 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    name: e2e (${{ matrix.browser }}, ${{ matrix.shard }}/2)
+    strategy:
+      fail-fast: false
+      # the tests run one at a time on a runner: each browser, in two halves, is a job of its own
+      matrix:
+        browser: [ chromium, firefox ]
+        shard: [ 1, 2 ]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -30,16 +37,16 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci --legacy-peer-deps
-      - name: Install browsers
-        run: npx playwright install --with-deps chromium firefox
+      - name: Install the browser
+        run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Build the library and the demo
         run: npm run build-e2e
       - name: Browser tests
-        run: npm run e2e
+        run: npm run e2e -- --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.browser }}-${{ matrix.shard }}
           path: |
             playwright-report
             test-results

@@ -58,62 +58,69 @@ test('the inspector has every option of the config, and the callbacks list the r
   check('with all of them there', shown.length === 95 && result.callbacks.length === 22, [shown.length, result.callbacks.length]);
 });
 
-test('every option set in the inspector reaches the grid, shows in the config and in the link, and goes back with a reset', async ({ page }) => {
-  test.setTimeout(240_000);
-  const errors = errorsOf(page);
-  await open(page);
-  await page.getByRole('button', { name: 'Read only' }).click();
-  // all the groups open, and stay open
-  await page.evaluate(() =>
-    document.querySelectorAll<HTMLElement>('.wb-inspector details:not([open]) > summary').forEach(summary => summary.click())
-  );
-  await page.waitForTimeout(200);
-  const paths = await page.locator('.wb-option code').allTextContents();
-  const failed: unknown[] = [];
-  for (const path of paths) {
-    const row = page.locator('.wb-option', { has: page.locator('code', { hasText: new RegExp(`^${path.replace(/\./g, '\\.')}$`) }) });
-    const control = row.locator('input, select');
-    const before = await inGrid(page, path);
-    const kind = await control.evaluate(el => (el instanceof HTMLSelectElement ? 'choice' : (el as HTMLInputElement).type));
-    let expected: unknown;
-    if (kind === 'checkbox') {
-      expected = !before;
-      await control.click();
-    } else if (kind === 'number') {
-      const step = Number(await control.getAttribute('step')) || 1;
-      expected = Math.round(((before as number | null) ?? 1) * 10 + step * 10) / 10;
-      await control.fill(String(expected));
-      await control.blur();
-    } else if (kind === 'text') {
-      expected = 'wb-test';
-      await control.fill('wb-test');
-      await control.blur();
-    } else {
-      const values = await control.locator('option').evaluateAll(options => options.map(o => (o as HTMLOptionElement).value));
-      const current = await control.inputValue();
-      expected = values.find(value => value !== current);
-      await control.selectOption(expected as string);
+// in parts that run side by side: each one sets every fourth option
+const PARTS = 4;
+for (let part = 0; part < PARTS; part++) {
+  test(`every option set in the inspector reaches the grid, shows in the config and in the link, and goes back with a reset (${part + 1}/${PARTS})`, async ({
+    page
+  }) => {
+    test.setTimeout(240_000);
+    const errors = errorsOf(page);
+    await open(page);
+    await page.getByRole('button', { name: 'Read only' }).click();
+    // all the groups open, and stay open
+    await page.evaluate(() =>
+      document.querySelectorAll<HTMLElement>('.wb-inspector details:not([open]) > summary').forEach(summary => summary.click())
+    );
+    await page.waitForTimeout(200);
+    const all = await page.locator('.wb-option code').allTextContents();
+    const paths = all.filter((_, index) => index % PARTS === part);
+    const failed: unknown[] = [];
+    for (const path of paths) {
+      const row = page.locator('.wb-option', { has: page.locator('code', { hasText: new RegExp(`^${path.replace(/\./g, '\\.')}$`) }) });
+      const control = row.locator('input, select');
+      const before = await inGrid(page, path);
+      const kind = await control.evaluate(el => (el instanceof HTMLSelectElement ? 'choice' : (el as HTMLInputElement).type));
+      let expected: unknown;
+      if (kind === 'checkbox') {
+        expected = !before;
+        await control.click();
+      } else if (kind === 'number') {
+        const step = Number(await control.getAttribute('step')) || 1;
+        expected = Math.round(((before as number | null) ?? 1) * 10 + step * 10) / 10;
+        await control.fill(String(expected));
+        await control.blur();
+      } else if (kind === 'text') {
+        expected = 'wb-test';
+        await control.fill('wb-test');
+        await control.blur();
+      } else {
+        const values = await control.locator('option').evaluateAll(options => options.map(o => (o as HTMLOptionElement).value));
+        const current = await control.inputValue();
+        expected = values.find(value => value !== current);
+        await control.selectOption(expected as string);
+      }
+      await page.waitForTimeout(60);
+      const after = await inGrid(page, path);
+      const key = path.split('.').pop()!;
+      const code = (await page.locator('.wb-strip pre').textContent()) ?? '';
+      const link = decodeURIComponent(page.url());
+      const marked = await row.evaluate(el => el.classList.contains('wb-changed'));
+      const items = await page.locator('gridster-item').count();
+      if (after !== expected || !code.includes(`${key}:`) || !link.includes(`"${path}"`) || !marked || !items) {
+        failed.push({ path, before, expected, after, inCode: code.includes(`${key}:`), inLink: link.includes(`"${path}"`), marked, items });
+      }
+      await page.getByRole('button', { name: 'Reset to defaults' }).click();
+      await page.waitForTimeout(40);
+      const back = await inGrid(page, path);
+      if (back !== before) {
+        failed.push({ path, reset: back, before });
+      }
     }
-    await page.waitForTimeout(60);
-    const after = await inGrid(page, path);
-    const key = path.split('.').pop()!;
-    const code = (await page.locator('.wb-strip pre').textContent()) ?? '';
-    const link = decodeURIComponent(page.url());
-    const marked = await row.evaluate(el => el.classList.contains('wb-changed'));
-    const items = await page.locator('gridster-item').count();
-    if (after !== expected || !code.includes(`${key}:`) || !link.includes(`"${path}"`) || !marked || !items) {
-      failed.push({ path, before, expected, after, inCode: code.includes(`${key}:`), inLink: link.includes(`"${path}"`), marked, items });
-    }
-    await page.getByRole('button', { name: 'Reset to defaults' }).click();
-    await page.waitForTimeout(40);
-    const back = await inGrid(page, path);
-    if (back !== before) {
-      failed.push({ path, reset: back, before });
-    }
-  }
-  check(`all ${paths.length} options work`, !failed.length && paths.length === 95, failed.slice(0, 12));
-  check('with no error on the page', !errors.length, errors.slice(0, 5));
-});
+    check(`all ${paths.length} of the ${all.length} options work`, !failed.length && all.length === 95 && paths.length > 20, failed.slice(0, 12));
+    check('with no error on the page', !errors.length, errors.slice(0, 5));
+  });
+}
 
 test('every preset loads, and a link opens the same setup', async ({ page }) => {
   const errors = errorsOf(page);

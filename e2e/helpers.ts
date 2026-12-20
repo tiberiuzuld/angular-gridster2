@@ -50,6 +50,29 @@ export function check(name: string, ok: unknown, detail?: unknown): void {
   expect.soft(!!ok, `${name}: ${JSON.stringify(detail)}`).toBe(true);
 }
 
+/**
+ * Waits for the grid to be laid out and at rest: the page has drawn, and the items have ended the transitions that
+ * move them to their places. In place of a fixed wait, which is as long as the slowest case needs.
+ */
+export async function settled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+    // the layout of the grid comes after the page has drawn, and a transition starts with the frame after it
+    for (let i = 0; i < 3; i++) {
+      await frame();
+    }
+    await wait(50);
+    for (let i = 0; i < 3; i++) {
+      await Promise.allSettled(document.getAnimations().map(animation => animation.finished));
+      await frame();
+    }
+    // a resize of the grid is taken in after a moment
+    await wait(100);
+    await Promise.allSettled(document.getAnimations().map(animation => animation.finished));
+  });
+}
+
 /** the options the tests start from, and the items they find when they give none */
 export const baseOptions: Options = {
   gridType: 'fit',
@@ -152,7 +175,7 @@ export async function setup(
     },
     [options, dashboard, cap, baseOptions, baseDashboard] as const
   );
-  await page.waitForTimeout(700);
+  await settled(page);
 }
 
 export const grid = (page: Page) =>

@@ -7,8 +7,11 @@ const port = Number(process.env['E2E_PORT'] || 4311);
 export default defineConfig({
   testDir: '.',
   outputDir: '../test-results',
-  // the tests measure timing (auto-scroll, delayed drag start): one at a time on CI's smaller machines
-  workers: process.env['CI'] ? 1 : undefined,
+  // every test opens its own page: the tests of a file run side by side too
+  fullyParallel: true,
+  // the tests measure timing (auto-scroll, delayed drag start): one at a time on CI's smaller machines, where the
+  // browsers and the halves of the suite are jobs of their own (see .github/workflows/test.yml)
+  workers: process.env['CI'] ? 1 : '75%',
   retries: process.env['CI'] ? 1 : 0,
   timeout: 120_000,
   forbidOnly: !!process.env['CI'],
