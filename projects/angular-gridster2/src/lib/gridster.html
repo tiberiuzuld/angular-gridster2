@@ -11,6 +11,10 @@
 <ng-content />
 
 <gridster-preview class="gridster-preview" />
+<!-- where the others of the group of an item dragged over this grid would go, see GridsterItemConfig.group -->
+@for (place of guestPlaces(); track $index) {
+  <gridster-preview class="gridster-preview gridster-preview-group" [place]="place" />
+}
 <!-- the free cells under the mouse, see enableEmptyCellHover: content marked gridsterEmptyCellHover shows in it -->
 <div #emptyCellHover class="gridster-empty-cell-hover"><ng-content select="[gridsterEmptyCellHover]" /></div>
 @if ($options().draggable.keyboard || $options().resizable.keyboard) {

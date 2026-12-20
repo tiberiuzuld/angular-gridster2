@@ -32,7 +32,7 @@ export type GridsterItemConfig = {
    * items of a group can be one above the other: a resize of one of them moves the same edges of those over and
    * under it by the same cells, where each can have that size. An item dropped on another grid
    * (draggable.dragOut) takes the others with it, each as far from it as it was, or to the first free cells
-   * there; one that has no room stays. Not with draggable.insertLine.
+   * there, which that grid shows during the drag; one that has no room stays. Not with draggable.insertLine.
    */
   group?: string | number;
   initCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem) => void;

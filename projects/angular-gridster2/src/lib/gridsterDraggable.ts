@@ -78,6 +78,8 @@ export class GridsterDraggable implements KeyboardInteraction {
   /** the item outside its grid, see Draggable.dragOut */
   private out: GridsterDragOut | null = null;
   /** where the drop inserts the item, see Draggable.insertLine */
+  /** ends the wait of a press for delayStart, see dragStartDelay() */
+  private cancelDelay: (() => void) | null = null;
   /** the other items of the group of the dragged item, with the cells and the pixels they started the drag at */
   private followers: { item: GridsterItem; x: number; y: number; left: number; top: number }[] = [];
   /** where the dragged item was drawn as the drag started */
@@ -92,9 +94,15 @@ export class GridsterDraggable implements KeyboardInteraction {
   ) {}
 
   destroy(): void {
-    if ((typeof this.mouseup === 'function' || this.keyboard) && this.gridster) {
+    // a press that waits for delayStart
+    this.cancelDelay?.();
+    this.cancelDelay = null;
+    // also after the drop, while the stop callback has not decided: nothing would keep or undo the drag
+    if ((typeof this.mouseup === 'function' || this.keyboard || this.push || this.swap) && this.gridster) {
       // destroyed mid-drag: no stop event will reach this instance anymore
       cancelScroll();
+      this.endGroup(false);
+      this.gridster.dragReach = null;
       this.push?.restoreItems();
       this.swap?.restoreSwapItem();
       this.push?.destroy();
@@ -369,6 +377,7 @@ export class GridsterDraggable implements KeyboardInteraction {
       this.gridster.previewStyle(true);
       this.zone.run(() => this.gridster.updateGrid());
     }
+    out.companions = this.companions();
     out.move(pointer);
     this.lastMouse.clientX = pointer.clientX;
     this.lastMouse.clientY = pointer.clientY;
@@ -380,12 +389,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     const item = this.gridsterItem.item();
     const itemComponent = this.gridsterItem;
     const from = this.gridster;
-    // the others of its group, by how far each is from it
-    const others = this.followers.map(follower => ({
-      item: follower.item.item(),
-      x: follower.x - this.startCell.x,
-      y: follower.y - this.startCell.y
-    }));
+    const others = this.companions();
     // its grid stays as it was: the app moves the item
     this.cancelDrag();
     const { target, place } = dropped;
@@ -468,6 +472,7 @@ export class GridsterDraggable implements KeyboardInteraction {
    * of the dragged item.
    */
   private placeGroup(): boolean {
+    this.dropGone();
     if (!this.followers.length) {
       return true;
     }
@@ -505,8 +510,26 @@ export class GridsterDraggable implements KeyboardInteraction {
     }
   }
 
+  /** the items of the group that the app took away during the drag are not of it anymore */
+  private dropGone(): void {
+    if (this.followers.length) {
+      this.followers = this.followers.filter(follower => this.gridster.grid.includes(follower.item));
+    }
+  }
+
+  /** the others of the group of the dragged item, by how far each is from it */
+  private companions(): { item: GridsterItemConfig; x: number; y: number }[] {
+    this.dropGone();
+    return this.followers.map(follower => ({
+      item: follower.item.item(),
+      x: follower.x - this.startCell.x,
+      y: follower.y - this.startCell.y
+    }));
+  }
+
   /** the end of the drag for the others of the group: at the cells they have, or back where they were */
   private endGroup(keep: boolean, goesOn = false): void {
+    this.dropGone();
     for (const follower of this.followers) {
       const item = follower.item;
       if (!goesOn) {
@@ -1001,9 +1024,16 @@ export class GridsterDraggable implements KeyboardInteraction {
       this.dragStart(e);
       return;
     }
+    // one wait at a time: a second press, as of a second finger, takes the place of the first
+    this.cancelDelay?.();
+    const forget = (): void => {
+      if (this.cancelDelay === cancelDrag) {
+        this.cancelDelay = null;
+      }
+    };
     const timeout = setTimeout(() => {
-      this.dragStart(e);
       cancelDrag();
+      this.dragStart(e);
       this.cdRef.markForCheck();
     }, $options.draggable.delayStart);
     const cancelMouse = this.gridsterItem.renderer.listen('document', 'mouseup', cancelDrag);
@@ -1024,6 +1054,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     }
 
     function cancelDrag(): void {
+      forget();
       clearTimeout(timeout);
       cancelOnBlur();
       cancelMouse();
@@ -1033,6 +1064,8 @@ export class GridsterDraggable implements KeyboardInteraction {
       cancelTouchCancel();
       cancelNativeDrag();
     }
+    // the item can be taken away while the press waits, see destroy()
+    this.cancelDelay = cancelDrag;
   };
 
   /**

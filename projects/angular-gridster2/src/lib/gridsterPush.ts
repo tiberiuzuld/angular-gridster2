@@ -103,7 +103,10 @@ export class GridsterPush {
     let pushedItem: GridsterItem;
     for (; i < l; i++) {
       pushedItem = this.pushedItems[i];
-      pushedItem.checkItemChanges(pushedItem.$item(), pushedItem.item());
+      // not one taken away during the drag
+      if (this.gridster.grid.includes(pushedItem)) {
+        pushedItem.checkItemChanges(pushedItem.$item(), pushedItem.item());
+      }
     }
     // an item the drop sends back, as one its new place is not valid for
     this.report();

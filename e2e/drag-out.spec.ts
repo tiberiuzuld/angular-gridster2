@@ -381,10 +381,21 @@ test('#710: an item dropped on another grid takes the others of its group with i
       home
     }
   );
+  const shown = await rectOf(page, 'gridster-preview.gridster-preview-group').catch(() => null);
+  const there = await cell(page, 1, 2, 2);
+  check(
+    'the other grid shows where the other of the group would go',
+    !!shown && Math.abs(shown.left - there.x) < 2 && Math.abs(shown.top - there.y) < 2,
+    {
+      shown,
+      there
+    }
+  );
   const back = await cell(page, 0, 1, 0);
   await page.mouse.move(back.x + GRAB, back.y + GRAB, { steps: 12 });
   await page.mouse.up();
   await page.waitForTimeout(500);
+  check('and no more once the item has left it', (await page.locator('gridster-preview.gridster-preview-group').count()) === 0);
   check('back in its grid the group follows it again', (await places()) === '1:1,0 2:2,1 3:3,3 / 5:3,3', await places());
 
   // dropped on the other grid: both go, as far from each other as they were

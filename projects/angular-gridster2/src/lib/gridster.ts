@@ -16,6 +16,7 @@ import {
   signal,
   untracked,
   viewChild,
+  viewChildren,
   ViewEncapsulation
 } from '@angular/core';
 import { debounceTime, Subject, switchMap, takeUntil, timer } from 'rxjs';
@@ -63,6 +64,8 @@ export class Gridster implements OnInit, OnDestroy {
   };
 
   gridsterPreview = viewChild.required(GridsterPreview);
+  /** all the previews: the one of the grid, and those of guestPlaces */
+  private readonly previews = viewChildren(GridsterPreview);
   private readonly emptyCellHoverEl = viewChild.required<ElementRef<HTMLElement>>('emptyCellHover');
 
   options = input.required<GridsterConfig>();
@@ -144,6 +147,8 @@ export class Gridster implements OnInit, OnDestroy {
   private domOrderObserver: MutationObserver | null = null;
   /** what a screen reader reads as an item is moved with the keyboard, see GridsterDraggable.announce() */
   readonly announcement = signal('');
+  /** the cells the others of the group of an item of another grid would get here, as it is dragged over this one */
+  readonly guestPlaces = signal<GridsterItemConfig[]>([]);
   /** how far the far edges of the dragged item reach, in cells and parts of one, see dragGrowThreshold */
   dragReach: { x: number; y: number } | null = null;
   private dragStartRows = 0;
@@ -640,6 +645,10 @@ export class Gridster implements OnInit, OnDestroy {
       widget.resize.toggle();
       widget.keyboard.toggle();
     }
+    // the cells have another size: the previews of a group over this grid are on them, see guestPlaces
+    for (const preview of this.previews()) {
+      preview.redraw();
+    }
     this.orderItemsInDom();
     // the cells under a mouse that stays where it is can be taken or freed by the layout
     this.emptyCell?.refreshHover(true);
@@ -1106,9 +1115,11 @@ export class Gridster implements OnInit, OnDestroy {
       newItem.rows = $options.defaultItemRows;
     }
     this.setGridDimensions();
-    for (let y = startingFrom.y || 0; y < this.rows; y++) {
+    const firstRow = startingFrom.y || 0;
+    for (let y = firstRow; y < this.rows; y++) {
       newItem.y = y;
-      for (let x = startingFrom.x || 0; x < this.columns; x++) {
+      // from the column given in the row the search starts in, and from the first one in the rows after it
+      for (let x = y === firstRow ? startingFrom.x || 0 : 0; x < this.columns; x++) {
         newItem.x = x;
         if (!this.checkCollision(newItem)) {
           return true;

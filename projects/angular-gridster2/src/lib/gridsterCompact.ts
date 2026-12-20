@@ -64,9 +64,14 @@ export class GridsterCompact {
       } else if ($options.compactType === CompactType.CompactLeftAndUp) {
         this.moveTillCollision(item, 'x', -1);
         this.moveTillCollision(item, 'y', -1);
+      } else if ($options.compactType === CompactType.CompactRight) {
+        this.moveTillCollision(item, 'x', 1);
       } else if ($options.compactType === CompactType.CompactUpAndRight) {
         this.moveTillCollision(item, 'y', -1);
         this.moveTillCollision(item, 'x', 1);
+      } else if ($options.compactType === CompactType.CompactRightAndUp) {
+        this.moveTillCollision(item, 'x', 1);
+        this.moveTillCollision(item, 'y', -1);
       } else if ($options.compactType === CompactType.CompactDown) {
         this.moveTillCollision(item, 'y', 1);
       } else if ($options.compactType === CompactType.CompactDownAndLeft) {
@@ -131,6 +136,9 @@ export class GridsterCompact {
     let currentX = 0;
     let maxYInRow = 0;
 
+    // the items that are not compacted stay where they are: the others flow around them
+    const fixed = this.gridster.grid.filter((widget: GridsterItem) => widget.$item().compactEnabled === false && !widget.notPlaced);
+
     sortedItems.forEach((widget: GridsterItem) => {
       const item = widget.$item();
 
@@ -140,6 +148,40 @@ export class GridsterCompact {
         currentY = maxYInRow;
         currentX = 0;
         maxYInRow = currentY;
+      }
+      // past the items that stay, to the next row where the item does not fit after one of them
+      const from = { currentX, currentY, maxYInRow };
+      const maxRows = this.gridster.$options().maxRows;
+      let free = false;
+      for (let tries = 0; tries < 10000 && !free; tries++) {
+        const place = { ...item, x: currentX, y: currentY };
+        const blocker = fixed.find(other => this.gridster.checkCollisionTwoItems(other.$item(), place));
+        if (!blocker) {
+          free = true;
+        } else {
+          currentX = blocker.$item().x + blocker.$item().cols;
+          if (currentX + item.cols > this.gridster.columns) {
+            currentY = Math.max(maxYInRow, currentY + 1);
+            currentX = 0;
+            maxYInRow = currentY;
+          }
+          if (currentY + item.rows > maxRows) {
+            break;
+          }
+        }
+      }
+      if (!free) {
+        // no room in the flow past the items that stay: the item takes the first free cells there are, or stays
+        // where it is, and the flow goes on from before it, around it
+        ({ currentX, currentY, maxYInRow } = from);
+        const place = { ...item };
+        if (this.gridster.getNextPossiblePosition(place) && place.y + place.rows <= maxRows && (place.x !== item.x || place.y !== item.y)) {
+          widget.item().x = item.x = place.x;
+          widget.item().y = item.y = place.y;
+          widget.itemChanged();
+        }
+        fixed.push(widget);
+        return;
       }
 
       // Position item

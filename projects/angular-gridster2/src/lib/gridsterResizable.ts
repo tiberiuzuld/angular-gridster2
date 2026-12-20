@@ -17,6 +17,8 @@ export class GridsterResizable implements KeyboardInteraction {
     clientY: 0
   };
   itemBackup = { x: 0, y: 0, cols: 0, rows: 0 };
+  /** ends the wait of a press for delayStart, see dragStartDelay() */
+  private cancelDelay: (() => void) | null = null;
   /** the items resized with this one, with the place and size each had as the resize started, see startGroup() */
   private followers: { item: GridsterItem; x: number; y: number; cols: number; rows: number }[] = [];
   /** the place and size of the resized item as the resize started */
@@ -93,10 +95,15 @@ export class GridsterResizable implements KeyboardInteraction {
   ) {}
 
   destroy(): void {
-    if ((typeof this.mouseup === 'function' || this.keyboard) && this.gridster) {
+    // a press that waits for delayStart
+    this.cancelDelay?.();
+    this.cancelDelay = null;
+    // also after the end, while the stop callback has not decided: nothing would keep or undo the resize
+    if ((typeof this.mouseup === 'function' || this.keyboard || this.push || this.pushResize) && this.gridster) {
       this.keyboard = false;
       // destroyed mid-resize: no stop event will reach this instance anymore
       cancelScroll();
+      this.endGroup(false);
       this.push?.restoreItems();
       this.pushResize?.restoreItems();
       this.push?.destroy();
@@ -625,6 +632,7 @@ export class GridsterResizable implements KeyboardInteraction {
    * @returns whether they all can
    */
   private resizeGroup(): boolean {
+    this.dropGone();
     if (!this.followers.length) {
       return true;
     }
@@ -662,8 +670,16 @@ export class GridsterResizable implements KeyboardInteraction {
     return true;
   }
 
+  /** the items of the stack that the app took away during the resize are not of it anymore */
+  private dropGone(): void {
+    if (this.followers.length) {
+      this.followers = this.followers.filter(follower => this.gridster.grid.includes(follower.item));
+    }
+  }
+
   /** the end of the resize for the others of the stack: with the size they have, or the one they had */
   private endGroup(keep: boolean): void {
+    this.dropGone();
     for (const follower of this.followers) {
       const item = follower.item;
       if (keep) {
@@ -992,9 +1008,16 @@ export class GridsterResizable implements KeyboardInteraction {
       return;
     }
 
+    // one wait at a time: a second press, as of a second finger, takes the place of the first
+    this.cancelDelay?.();
+    const forget = (): void => {
+      if (this.cancelDelay === cancelDrag) {
+        this.cancelDelay = null;
+      }
+    };
     const timeout = setTimeout(() => {
-      this.dragStart(e as MouseEvent);
       cancelDrag();
+      this.dragStart(e as MouseEvent);
     }, this.gridster.$options().resizable.delayStart);
 
     const { cancelMouse, cancelMouseLeave, cancelOnBlur, cancelTouchMove, cancelTouchEnd, cancelTouchCancel } = this.zone.runOutsideAngular(() => {
@@ -1027,6 +1050,7 @@ export class GridsterResizable implements KeyboardInteraction {
     }
 
     function cancelDrag(): void {
+      forget();
       clearTimeout(timeout);
       cancelOnBlur();
       cancelMouse();
@@ -1035,6 +1059,8 @@ export class GridsterResizable implements KeyboardInteraction {
       cancelTouchEnd();
       cancelTouchCancel();
     }
+    // the item can be taken away while the press waits, see destroy()
+    this.cancelDelay = cancelDrag;
   }
 
   setItemTop(top: number): void {

@@ -103,6 +103,8 @@ export class GridsterDragOut {
   private grab = { x: 0, y: 0 };
   /** whether each grid met in this drag takes the item */
   private accepted = new Map<Gridster, boolean>();
+  /** the others of the group of the item, by how far each is from it: they go with it, see roomIn() */
+  companions: { item: GridsterItemConfig; x: number; y: number }[] = [];
 
   constructor(
     private gridsterItem: GridsterItem,
@@ -148,12 +150,36 @@ export class GridsterDragOut {
     const target = over && over !== this.gridster && this.accepts(over) ? over : null;
     if (target !== this.target) {
       this.guest?.leave();
+      this.showCompanions(this.target, null);
       this.target = target;
       // the target checks its own limits against what the item is
       this.guest = target ? new GridsterGuest(target, { ...this.gridsterItem.$item() }) : null;
     }
     if (target && this.guest) {
       this.guest.moveTo(this.cellsIn(target, left, top), pointer);
+      this.showCompanions(target, this.guest.placed ? this.guest.item : null);
+    }
+  }
+
+  /** shows in the grid under the item where the others of its group would go with it, or nothing */
+  private showCompanions(target: Gridster | null, place: GridsterItemConfig | null): void {
+    if (!target || !target.emptyCell) {
+      return;
+    }
+    const places: GridsterItemConfig[] = [];
+    if (place) {
+      const taken = [place];
+      for (const other of this.companions) {
+        const room = roomIn(target, { ...other.item, x: place.x + other.x, y: place.y + other.y }, taken);
+        if (room) {
+          taken.push({ ...other.item, ...room });
+          places.push(room);
+        }
+      }
+    }
+    const shown = target.guestPlaces();
+    if (shown.length !== places.length || shown.some((one, index) => one.x !== places[index].x || one.y !== places[index].y)) {
+      target.zone.run(() => target.guestPlaces.set(places));
     }
   }
 
@@ -171,6 +197,7 @@ export class GridsterDragOut {
     // back to where its grid has it
     this.gridsterItem.setSize();
     const target = this.target;
+    this.showCompanions(target, null);
     const ended = this.guest?.end();
     this.target = this.guest = null;
     return { target, place: ended?.place ?? null, keep: () => ended?.keep(), undo: () => ended?.undo() };

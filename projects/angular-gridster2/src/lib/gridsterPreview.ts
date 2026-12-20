@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, inject, Renderer2, ViewEncapsulation } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, ElementRef, inject, input, Renderer2, ViewEncapsulation } from '@angular/core';
 
 import { Gridster } from './gridster';
 import { DirTypes } from './gridsterConfig';
@@ -19,6 +19,20 @@ export class GridsterPreview {
   private readonly gridster = inject(Gridster);
   private readonly renderer = inject(Renderer2);
   private line: 'row' | 'column' | null = null;
+  /** the cells of a preview that shows all the time it is there, see Gridster.guestPlaces */
+  place = input<GridsterItemConfig>();
+
+  constructor() {
+    effect(() => this.redraw());
+  }
+
+  /** draws the preview of a place again: the cells of the grid can have another size, see Gridster.calculateLayout() */
+  redraw(): void {
+    const place = this.place();
+    if (place) {
+      this.previewStyle(place);
+    }
+  }
 
   /**
    * @param line a line in place of the cells, see Draggable.insertLine: above them with 'row', in the gap between

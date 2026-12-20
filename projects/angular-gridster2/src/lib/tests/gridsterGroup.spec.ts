@@ -188,6 +188,128 @@ describe('items of a group (#710)', () => {
   });
 });
 
+describe('a group and an item taken away during the drag', () => {
+  const pair = (): GridsterItemConfig[] => [
+    { id: 1, x: 0, y: 0, cols: 1, rows: 1, group: 'a' },
+    { id: 2, x: 1, y: 0, cols: 1, rows: 1, group: 'a' },
+    { id: 3, x: 0, y: 2, cols: 1, rows: 1 }
+  ];
+  const remove = (id: number): void => {
+    host.items.update(items => items.filter(item => item['id'] !== id));
+    fixture.detectChanges();
+  };
+
+  it('puts the others back where they were when the dragged item is taken away', () => {
+    setup(pair());
+    key(1, ' ');
+    key(1, 'ArrowDown');
+    expect(shown()).toBe('1:0,1 2:1,1 3:0,2');
+    remove(1);
+    expect(shown()).toBe('2:1,0 3:0,2');
+    expect(saved()).toBe('2:1,0 3:0,2');
+    expect(component(2).el.classList.contains('gridster-item-moving')).toBe(false);
+    expect(grid.dragInProgress).toBe(false);
+  });
+
+  it('goes on without an item of the group that is taken away, and does not write to it', () => {
+    setup(pair());
+    const gone = host.items()[1];
+    key(1, ' ');
+    key(1, 'ArrowDown');
+    remove(2);
+    key(1, 'ArrowRight');
+    key(1, ' ');
+    expect(saved()).toBe('1:1,1 3:0,2');
+    expect(gone).toMatchObject({ x: 1, y: 0 });
+    expect(host.changed).toEqual([1]);
+  });
+
+  it('puts the stack back at its size when the resized item is taken away', () => {
+    setup(
+      [
+        { id: 1, x: 0, y: 0, cols: 2, rows: 2, group: 'a', layerIndex: 0 },
+        { id: 2, x: 0, y: 0, cols: 1, rows: 1, group: 'a', layerIndex: 1 }
+      ],
+      { allowMultiLayer: true }
+    );
+    key(1, ' ', true);
+    key(1, 'ArrowRight');
+    expect(component(2).$item().cols).toBe(2);
+    remove(1);
+    expect(component(2).$item()).toMatchObject({ x: 0, y: 0, cols: 1, rows: 1 });
+    expect(grid.dragInProgress).toBe(false);
+  });
+});
+
+describe('an item taken away before its interaction is over', () => {
+  const remove = (id: number): void => {
+    host.items.update(items => items.filter(item => item['id'] !== id));
+    fixture.detectChanges();
+  };
+
+  it('does not start the drag of a press that waits for delayStart', () => {
+    vi.useFakeTimers();
+    try {
+      setup([{ id: 1, x: 0, y: 0, cols: 1, rows: 1 }], { draggable: { delayStart: 500 } });
+      const el = component(1).el;
+      el.dispatchEvent(new MouseEvent('mousedown', { clientX: 10, clientY: 10, bubbles: true }));
+      remove(1);
+      expect(() => vi.advanceTimersByTime(600)).not.toThrow();
+      expect(grid.dragInProgress).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not start a drag after two presses that wait for delayStart, as of two fingers', () => {
+    vi.useFakeTimers();
+    try {
+      setup([{ id: 1, x: 0, y: 0, cols: 1, rows: 1 }], { draggable: { delayStart: 500 } });
+      const el = component(1).el;
+      el.dispatchEvent(new MouseEvent('mousedown', { clientX: 10, clientY: 10, bubbles: true }));
+      el.dispatchEvent(new MouseEvent('mousedown', { clientX: 20, clientY: 20, bubbles: true }));
+      remove(1);
+      expect(() => vi.advanceTimersByTime(600)).not.toThrow();
+      expect(grid.dragInProgress).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not start the resize of a press that waits for delayStart', () => {
+    vi.useFakeTimers();
+    try {
+      setup([{ id: 1, x: 0, y: 0, cols: 1, rows: 1 }], { resizable: { enabled: true, delayStart: 500 } });
+      const handle = component(1).el.querySelector('.handle-se') as HTMLElement;
+      handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 95, clientY: 95, bubbles: true }));
+      remove(1);
+      expect(() => vi.advanceTimersByTime(600)).not.toThrow();
+      expect(grid.dragInProgress).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('puts the items it pushed back when it goes while the stop callback has not decided', () => {
+    setup(
+      [
+        { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+        { id: 2, x: 1, y: 0, cols: 1, rows: 1 }
+      ],
+      // never decides
+      { draggable: { stop: () => new Promise<void>(() => undefined) } }
+    );
+    key(1, ' ');
+    key(1, 'ArrowRight');
+    const pushed = component(2).$item();
+    expect(pushed.x !== 1 || pushed.y !== 0).toBe(true);
+    key(1, ' ');
+    remove(1);
+    expect(component(2).$item()).toMatchObject({ x: 1, y: 0 });
+    expect(saved()).toBe('2:1,0');
+  });
+});
+
 describe('a resize in a group (#710)', () => {
   /** the place and size the grid shows for each item */
   const sizes = (): string =>
