@@ -17,6 +17,7 @@ import { MultiLayer } from './sections/multiLayer/multi-layer';
 import { Push } from './sections/push/push';
 import { Resize } from './sections/resize/resize';
 import { Rtl } from './sections/rtl/rtl';
+import { Keyboard } from './sections/keyboard/keyboard';
 import { Selection } from './sections/selection/selection';
 import { Swap } from './sections/swap/swap';
 import { TrackBy } from './sections/trackBy/track-by';
@@ -43,5 +44,6 @@ export const appRoutes: Routes = [
   { path: 'misc', component: Misc },
   { path: 'rtl', component: Rtl },
   { path: 'selection', component: Selection },
+  { path: 'keyboard', component: Keyboard },
   { path: '**', redirectTo: '' }
 ];
