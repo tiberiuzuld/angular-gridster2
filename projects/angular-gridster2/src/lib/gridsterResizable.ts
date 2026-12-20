@@ -98,17 +98,21 @@ export class GridsterResizable implements KeyboardInteraction {
     // a press that waits for delayStart
     this.cancelDelay?.();
     this.cancelDelay = null;
+    const resizing = typeof this.mouseup === 'function' || this.keyboard;
     // also after the end, while the stop callback has not decided: nothing would keep or undo the resize
-    if ((typeof this.mouseup === 'function' || this.keyboard || this.push || this.pushResize) && this.gridster) {
-      this.keyboard = false;
-      // destroyed mid-resize: no stop event will reach this instance anymore
-      cancelScroll();
+    if ((resizing || this.push || this.pushResize) && this.gridster) {
       this.endGroup(false);
       this.push?.restoreItems();
       this.pushResize?.restoreItems();
       this.push?.destroy();
       this.pushResize?.destroy();
       this.push = this.pushResize = null!;
+    }
+    // not after the end: the drag the grid is in by then is another one, as of an item of another grid over it
+    if (resizing && this.gridster) {
+      this.keyboard = false;
+      // destroyed mid-resize: no stop event will reach this instance anymore
+      cancelScroll();
       this.gridster.dragInProgress = false;
       this.gridster.movingItem = null;
     }

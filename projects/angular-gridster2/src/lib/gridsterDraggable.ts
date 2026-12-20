@@ -97,17 +97,26 @@ export class GridsterDraggable implements KeyboardInteraction {
     // a press that waits for delayStart
     this.cancelDelay?.();
     this.cancelDelay = null;
+    const dragging = typeof this.mouseup === 'function' || this.keyboard;
     // also after the drop, while the stop callback has not decided: nothing would keep or undo the drag
-    if ((typeof this.mouseup === 'function' || this.keyboard || this.push || this.swap) && this.gridster) {
-      // destroyed mid-drag: no stop event will reach this instance anymore
-      cancelScroll();
+    if ((dragging || this.push || this.swap) && this.gridster) {
       this.endGroup(false);
-      this.gridster.dragReach = null;
       this.push?.restoreItems();
       this.swap?.restoreSwapItem();
       this.push?.destroy();
       this.swap?.destroy();
       this.push = this.swap = null!;
+      if (this.insert) {
+        // the line this drag shows, see Draggable.insertLine: nothing else takes it away after the drop
+        this.insert = null;
+        this.gridster.insertLine = null;
+      }
+    }
+    // not after the drop: the drag the grid is in by then is another one, as of an item of another grid over it
+    if (dragging && this.gridster) {
+      // destroyed mid-drag: no stop event will reach this instance anymore
+      cancelScroll();
+      this.gridster.dragReach = null;
       this.gridster.dragInProgress = false;
       this.gridster.movingItem = null;
       this.gridster.insertLine = null;

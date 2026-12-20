@@ -174,11 +174,17 @@ export class GridsterCompact {
         // no room in the flow past the items that stay: the item takes the first free cells there are, or stays
         // where it is, and the flow goes on from before it, around it
         ({ currentX, currentY, maxYInRow } = from);
-        const place = { ...item };
-        if (this.gridster.getNextPossiblePosition(place) && place.y + place.rows <= maxRows && (place.x !== item.x || place.y !== item.y)) {
-          widget.item().x = item.x = place.x;
-          widget.item().y = item.y = place.y;
-          widget.itemChanged();
+        // the item itself is asked for: a copy of it would be in the way of its own cells
+        const kept = { x: item.x, y: item.y };
+        if (this.gridster.checkCollision(item)) {
+          if (this.gridster.getNextPossiblePosition(item) && item.y + item.rows <= maxRows) {
+            widget.item().x = item.x;
+            widget.item().y = item.y;
+            widget.itemChanged();
+          } else {
+            item.x = kept.x;
+            item.y = kept.y;
+          }
         }
         fixed.push(widget);
         return;

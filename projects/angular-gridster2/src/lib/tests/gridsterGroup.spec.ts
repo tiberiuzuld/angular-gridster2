@@ -310,6 +310,87 @@ describe('an item taken away before its interaction is over', () => {
   });
 });
 
+describe('an item taken away that another one was moved for', () => {
+  const remove = (id: number): void => {
+    host.items.update(items => items.filter(item => item['id'] !== id));
+    fixture.detectChanges();
+  };
+
+  it('is not written to, or reported, when it was swapped with the dragged item', () => {
+    setup(
+      [
+        { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+        { id: 2, x: 1, y: 0, cols: 1, rows: 1 }
+      ],
+      { pushItems: false, swap: true }
+    );
+    const gone = host.items()[1];
+    key(1, ' ');
+    key(1, 'ArrowRight');
+    expect(component(2).$item().x).toBe(0);
+    remove(2);
+    key(1, ' ');
+    expect(gone).toMatchObject({ x: 1, y: 0 });
+    expect(host.changed).toEqual([1]);
+  });
+
+  it('is not written to, or reported, when it was pushed by a resize', () => {
+    setup(
+      [
+        { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+        { id: 2, x: 1, y: 0, cols: 2, rows: 1 }
+      ],
+      { pushItems: false, pushResizeItems: true }
+    );
+    const gone = host.items()[1];
+    key(1, ' ', true);
+    key(1, 'ArrowRight');
+    expect(component(2).$item()).toMatchObject({ x: 2, cols: 1 });
+    remove(2);
+    key(1, 'Enter');
+    expect(gone).toMatchObject({ x: 1, cols: 2 });
+    expect(host.changed).toEqual([1]);
+  });
+
+  it('takes its insert line with it when it goes while its stop callback has not decided', () => {
+    setup(
+      [
+        { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+        { id: 2, x: 1, y: 0, cols: 1, rows: 1 }
+      ],
+      { draggable: { insertLine: true, stop: () => new Promise<void>(() => undefined) } }
+    );
+    key(1, ' ');
+    key(1, 'ArrowRight');
+    expect(grid.insertLine).not.toBeNull();
+    key(1, ' ');
+    expect(grid.insertLine).not.toBeNull();
+    remove(1);
+    expect(grid.insertLine).toBeNull();
+  });
+
+  it('leaves the drag the grid is in alone when it goes while its stop callback has not decided', () => {
+    setup(
+      [
+        { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+        { id: 2, x: 3, y: 3, cols: 1, rows: 1 }
+      ],
+      { draggable: { stop: () => new Promise<void>(() => undefined) } }
+    );
+    key(1, ' ');
+    key(1, 'ArrowRight');
+    key(1, ' ');
+    // as an item of another grid that is dragged over this one
+    grid.dragInProgress = true;
+    grid.movingItem = component(2).$item();
+    remove(1);
+    expect(grid.dragInProgress).toBe(true);
+    expect(grid.movingItem).toBe(component(2).$item());
+    grid.dragInProgress = false;
+    grid.movingItem = null;
+  });
+});
+
 describe('a resize in a group (#710)', () => {
   /** the place and size the grid shows for each item */
   const sizes = (): string =>

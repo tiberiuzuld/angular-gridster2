@@ -646,9 +646,12 @@ export class Gridster implements OnInit, OnDestroy {
       widget.keyboard.toggle();
     }
     // the cells have another size: the previews of a group over this grid are on them, see guestPlaces
-    for (const preview of this.previews()) {
-      preview.redraw();
-    }
+    // not read by the effect that lays the grid out: a new place of a preview is no reason to lay it out again
+    untracked(() => {
+      for (const preview of this.previews()) {
+        preview.redraw();
+      }
+    });
     this.orderItemsInDom();
     // the cells under a mouse that stays where it is can be taken or freed by the layout
     this.emptyCell?.refreshHover(true);

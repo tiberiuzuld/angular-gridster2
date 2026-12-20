@@ -112,6 +112,25 @@ describe('compactGrid with items that are not compacted', () => {
     expect(items[0]).toMatchObject({ x: 2, y: 0 });
   });
 
+  it('leaves an item that has no room in the flow on the cells it has, when they are free', () => {
+    const items: GridsterItemConfig[] = [
+      { x: 2, y: 0, cols: 1, rows: 1, compactEnabled: false },
+      { x: 0, y: 0, cols: 1, rows: 2 },
+      { x: 1, y: 0, cols: 1, rows: 1 },
+      { x: 1, y: 1, cols: 1, rows: 1 },
+      { x: 2, y: 1, cols: 1, rows: 1 }
+    ];
+    // a full grid of three columns and two rows, which could have more columns
+    const grid = setup(items, { compactType: CompactType.CompactGrid, minCols: 3, maxCols: 6, minRows: 2, maxRows: 2 });
+    expect(grid.columns).toBe(3);
+    for (const item of items) {
+      expect(item.x + item.cols).toBeLessThanOrEqual(3);
+    }
+    for (const item of grid.grid) {
+      expect(grid.findItemWithItem(item.$item())).toBe(false);
+    }
+  });
+
   it('lays the items out from the first cell when all are compacted', () => {
     const items: GridsterItemConfig[] = [
       { x: 2, y: 1, cols: 2, rows: 1 },

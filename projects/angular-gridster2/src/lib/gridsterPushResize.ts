@@ -62,7 +62,10 @@ export class GridsterPushResize {
     let pushedItem: GridsterItem;
     for (; i < l; i++) {
       pushedItem = this.pushedItems[i];
-      pushedItem.checkItemChanges(pushedItem.$item(), pushedItem.item());
+      // not one taken away during the resize
+      if (this.gridster.grid.includes(pushedItem)) {
+        pushedItem.checkItemChanges(pushedItem.$item(), pushedItem.item());
+      }
     }
     this.pushedItems = [];
     this.pushedItemsPath = [];

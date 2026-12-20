@@ -61,7 +61,10 @@ export class GridsterSwap {
 
   setSwapItem(): void {
     for (const swaped of this.swapedItems) {
-      swaped.checkItemChanges(swaped.$item(), swaped.item());
+      // not one taken away during the drag
+      if (this.gridster.grid.includes(swaped)) {
+        swaped.checkItemChanges(swaped.$item(), swaped.item());
+      }
     }
     this.swapedItems = [];
   }
