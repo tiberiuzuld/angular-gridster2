@@ -1,6 +1,15 @@
 import { Gridster } from './gridster';
 import { GridsterItem } from './gridsterItem';
 
+/**
+ * A push gives up after this many tries. For each move of the pointer: with 100, most pushes in a full grid of 150
+ * items were given up although there was room; from 500 on, one move in a full grid of 1,000 items took longer than a
+ * frame, and with pushLine much longer.
+ */
+const MAX_STEPS = 300;
+/** the same for a call of the api, which pushes once */
+const MAX_STEPS_FORCED = 1000;
+
 /** see GridsterPush.snapshot() */
 export type GridsterPushState = {
   items: GridsterItem[];
@@ -9,6 +18,11 @@ export type GridsterPushState = {
   places: Map<GridsterItem, { x: number; y: number }>;
 };
 
+/**
+ * Moves the items out of the way of a dragged or resized one.
+ * @deprecated for apps: use updateItem(), addItem() or canPlace() of GridsterApi. The grid uses it itself; it will
+ *   not be exported anymore in a later major version.
+ */
 export class GridsterPush {
   public fromSouth = 'fromSouth';
   public fromNorth = 'fromNorth';
@@ -40,6 +54,10 @@ export class GridsterPush {
   private iteration = 0;
   /** the app was told that a push was given up, see push() */
   private limitTold = false;
+  /** pushes also in a grid without pushItems: a call of the api asks for it */
+  forced = false;
+  /** the app does not hear of each step, see itemPushCallback: only of the items that are saved */
+  silent = false;
   /** where each pushed item was last reported to be, see report() */
   private readonly shown = new Map<GridsterItem, { x: number; y: number }>();
   private previous?: { x: number; y: number };
@@ -78,7 +96,7 @@ export class GridsterPush {
    *   down ('south') or to the end of the row ('east') and no other way, also in a grid that does not push
    */
   pushItems(direction: string, disable?: boolean, previous?: { x: number; y: number }, insert: 'south' | 'east' | null = null): boolean {
-    if ((this.gridster.$options().pushItems && !disable) || insert) {
+    if (((this.gridster.$options().pushItems || this.forced) && !disable) || insert) {
       this.previous = previous;
       this.pushedItemsOrder = [];
       this.iteration = 0;
@@ -291,13 +309,17 @@ export class GridsterPush {
    * stays in place, unless pushEnabled says otherwise. A grid that turns dragging off still pushes on resize (#507)
    */
   static canBePushed(item: GridsterItem): boolean {
+    // one that is not rendered yet can only be pushed by the api, which saves its place
+    if (item.gridster?.dragInProgress && item.gridster.arriving?.includes(item)) {
+      return false;
+    }
     const $item = item.$item();
     return $item.pushEnabled ?? $item.dragEnabled !== false;
   }
 
   /** tells the app about each item that shows at another place since the last report, see GridsterItem.pushed() */
   private report(): void {
-    if (!this.gridster) {
+    if (!this.gridster || this.silent) {
       return;
     }
     const moved: [GridsterItem, { x: number; y: number }][] = [];
@@ -327,7 +349,7 @@ export class GridsterPush {
   }
 
   private push(gridsterItem: GridsterItem, direction: string): boolean {
-    if (this.iteration > 100) {
+    if (this.iteration > (this.forced ? MAX_STEPS_FORCED : MAX_STEPS)) {
       // once for a drag or resize: in a full grid every move of the pointer can end here, and each one tries
       // many ways to push
       if (!this.limitTold) {

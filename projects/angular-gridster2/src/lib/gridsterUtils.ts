@@ -1,5 +1,6 @@
 import { Gridster } from './gridster';
 import { DirTypes, GridsterConfigStrict, GridType } from './gridsterConfig';
+import type { GridsterItemConfig } from './gridsterItemConfig';
 
 export class GridsterUtils {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -24,6 +25,38 @@ export class GridsterUtils {
     }
 
     return obj1;
+  }
+
+  /** the copy of an item of the app that the grid works on: the properties it knows */
+  static copyOfItem(item: GridsterItemConfig): GridsterItemConfig {
+    return GridsterUtils.merge({}, item, {
+      cols: undefined,
+      rows: undefined,
+      x: undefined,
+      y: undefined,
+      layerIndex: undefined,
+      dragEnabled: undefined,
+      pushEnabled: undefined,
+      resizeEnabled: undefined,
+      compactEnabled: undefined,
+      itemAspectRatio: undefined,
+      maxItemRows: undefined,
+      minItemRows: undefined,
+      maxItemCols: undefined,
+      minItemCols: undefined,
+      maxItemArea: undefined,
+      minItemArea: undefined,
+      resizableHandles: {
+        s: undefined,
+        e: undefined,
+        n: undefined,
+        w: undefined,
+        se: undefined,
+        ne: undefined,
+        sw: undefined,
+        nw: undefined
+      }
+    });
   }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

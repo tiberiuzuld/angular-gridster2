@@ -102,6 +102,8 @@ export class GridsterGuest {
     const place = this.placed && !this.ended ? { x: item.x, y: item.y, cols: item.cols, rows: item.rows } : null;
     let settled = this.ended;
     if (!this.ended) {
+      // until the items are kept or back, see Gridster.settle()
+      gridster.settling++;
       this.ended = true;
       // not in a grid that is gone by now
       if (gridster.emptyCell) {
@@ -112,8 +114,14 @@ export class GridsterGuest {
         if (gridster.guest === this.guest) {
           gridster.guest = null;
         }
-        gridster.dragInProgress = false;
-        gridster.zone.run(() => gridster.updateGrid());
+        try {
+          gridster.dragInProgress = false;
+          gridster.zone.run(() => gridster.updateGrid());
+        } catch (error) {
+          // a callback of the app threw: nobody gets to settle it
+          gridster.settling--;
+          throw error;
+        }
       }
     }
     const settle = (keep: boolean): void => {
@@ -121,14 +129,18 @@ export class GridsterGuest {
         return;
       }
       settled = true;
-      if (gridster.emptyCell) {
-        if (keep && place) {
-          push.setPushedItems();
-        } else {
-          push.restoreItems();
+      try {
+        if (gridster.emptyCell) {
+          if (keep && place) {
+            push.setPushedItems();
+          } else {
+            push.restoreItems();
+          }
         }
+      } finally {
+        gridster.settling--;
+        push.destroy();
       }
-      push.destroy();
     };
     return { place, keep: () => settle(true), undo: () => settle(false) };
   }

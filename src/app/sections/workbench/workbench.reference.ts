@@ -72,6 +72,21 @@ export const apiMethods: ApiMethod[] = [
     signature: 'getItemComponent(item: GridsterItemConfig)',
     help: 'Call to get a internal component for item. Returns a component item or undefined if not found.'
   },
+  {
+    name: 'updateItem',
+    signature: 'updateItem(item: GridsterItemConfig, change: Partial<GridsterItemPlace>, options?: GridsterPlaceOptions)',
+    help: 'Moves or resizes an item from code. The items in the way make room, also without pushItems. When there is no room nothing changes. Returns whether it worked, the items that moved, or the reason why not. The button makes the item one row higher.'
+  },
+  {
+    name: 'addItem',
+    signature: 'addItem(item: GridsterItemConfig, options?: GridsterPlaceOptions)',
+    help: 'Adds an item at its place, and the items there make room. It goes into the list in the option items; without that option, add it to your list right after the call when the result is ok. The button adds a 1 × 1 item at the first cell.'
+  },
+  {
+    name: 'canPlace',
+    signature: 'canPlace(item: GridsterItemConfig, change?: Partial<GridsterItemPlace>, options?: GridsterPlaceOptions)',
+    help: 'What updateItem or addItem would do, with nothing changed. The button asks for the item one column wider.'
+  },
   { name: 'getSelectedItems', signature: 'getSelectedItems()', help: 'The selected items, in the order they were selected, see selectable' },
   {
     name: 'setSelectedItems',

@@ -2,7 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, ViewEncapsulation, WritableSignal, computed, inject, signal, viewChildren } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 
-import { Gridster, GridsterConfig, GridsterConfigService, GridsterItem, GridsterItemConfig } from 'angular-gridster2';
+import { Gridster, GridsterConfig, GridsterConfigService, GridsterItem, GridsterItemConfig, GridsterPlaceResult } from 'angular-gridster2';
 
 import { events, groups, Option, presets, Preset, Value } from './workbench.options';
 import { apiMethods, handles, ItemField, itemFields } from './workbench.reference';
@@ -391,6 +391,8 @@ export class Workbench {
     const edited = this.edited()?.item;
     const one = { x: 0, y: 0, cols: 1, rows: 1 } as GridsterItemConfig;
     const at = (place: GridsterItemConfig): string => `{ x: ${place.x}, y: ${place.y}, cols: ${place.cols}, rows: ${place.rows} }`;
+    const placed = (result: GridsterPlaceResult): string =>
+      result.ok ? `ok, at ${at(result.place)}; moved: [${result.moved.map(({ item }) => item['id']).join(', ')}]` : `not possible: ${result.reason}`;
     let answer = 'called';
     switch (name) {
       case 'resize':
@@ -415,6 +417,15 @@ export class Workbench {
           : 'undefined: the item is not in the first grid';
         break;
       }
+      case 'updateItem':
+        answer = edited ? placed(api.updateItem(edited, { rows: edited.rows + 1 })) : 'choose an item in Items first';
+        break;
+      case 'addItem':
+        answer = placed(api.addItem({ ...one, id: this.nextId++ }));
+        break;
+      case 'canPlace':
+        answer = edited ? placed(api.canPlace(edited, { cols: edited.cols + 1 })) : 'choose an item in Items first';
+        break;
       case 'getSelectedItems':
         answer = `[${api
           .getSelectedItems()

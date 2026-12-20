@@ -86,6 +86,9 @@ export class GridsterDraggable implements KeyboardInteraction {
   private groupStart = { left: 0, top: 0 };
   private insert: { x: number; y: number; column: boolean } | null = null;
 
+  /** a drop outside the grid that waits for the stop callback */
+  private dropped: DragOutDrop | null = null;
+
   constructor(
     private gridsterItem: GridsterItem,
     private gridster: Gridster,
@@ -94,6 +97,9 @@ export class GridsterDraggable implements KeyboardInteraction {
   ) {}
 
   destroy(): void {
+    // dropped on another grid, and the stop callback will not decide anymore: that grid goes back
+    this.dropped?.undo();
+    this.dropped = null;
     // a press that waits for delayStart
     this.cancelDelay?.();
     this.cancelDelay = null;
@@ -340,6 +346,11 @@ export class GridsterDraggable implements KeyboardInteraction {
     this.removeDragListeners();
     const dropped = this.out?.end() ?? null;
     this.out = null;
+    this.gridster.settle(() => this.settleDrop(e, dropped));
+  };
+
+  private settleDrop(e: MouseEvent, dropped: DragOutDrop | null): void {
+    this.dropped = dropped;
     this.stopMoving();
     this.releaseMovingItem();
     if (!dropped) {
@@ -358,7 +369,7 @@ export class GridsterDraggable implements KeyboardInteraction {
       dropped.undo();
       this.cancelDrag();
     }
-  };
+  }
 
   /**
    * The item goes outside its grid with the pointer, or stays there, see Draggable.dragOut: its grid shows as
@@ -396,6 +407,7 @@ export class GridsterDraggable implements KeyboardInteraction {
 
   /** the drop of an item outside its grid: on a grid that takes it, at a free place, or anywhere else */
   private dropOutside(dropped: DragOutDrop, e: MouseEvent): void {
+    this.dropped = null;
     const item = this.gridsterItem.item();
     const itemComponent = this.gridsterItem;
     const from = this.gridster;
@@ -440,7 +452,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     const settle = (then: () => void) => (): void => {
       gridster.dropPending = false;
       if (this.gridster) {
-        then();
+        gridster.settle(then);
       }
     };
     gridster.dropPending = true;
@@ -1018,8 +1030,6 @@ export class GridsterDraggable implements KeyboardInteraction {
     }
     this.keyboard = false;
     this.removeDragListeners();
-    this.stopMoving();
-    this.releaseMovingItem();
     const done = (): void => {
       this.makeDrag();
       this.gridsterItem.keyboard.announce('drop');
@@ -1028,11 +1038,15 @@ export class GridsterDraggable implements KeyboardInteraction {
       this.cancelDrag();
       this.gridsterItem.keyboard.announce('cancel');
     };
-    if (drop) {
-      this.callStop(e, done, undone);
-    } else {
-      undone();
-    }
+    this.gridster.settle(() => {
+      this.stopMoving();
+      this.releaseMovingItem();
+      if (drop) {
+        this.callStop(e, done, undone);
+      } else {
+        undone();
+      }
+    });
   }
 
   dragStartDelay = (e: MouseEvent): void => {

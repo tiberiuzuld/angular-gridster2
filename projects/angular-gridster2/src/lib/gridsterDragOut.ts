@@ -20,9 +20,25 @@ export interface DragOutDrop {
 /** the list of a grid, see GridsterConfig.items */
 type ItemList = GridsterItemConfig[] | { (): GridsterItemConfig[]; update(change: (items: GridsterItemConfig[]) => GridsterItemConfig[]): void };
 
-function listOf(gridster: Gridster): ItemList | null {
+export function listOf(gridster: Gridster): ItemList | null {
   const items = gridster.options().items;
   return Array.isArray(items) || (typeof items === 'function' && typeof items.update === 'function') ? items : null;
+}
+
+/** adds an item to the list of a grid, when the grid says what that is (GridsterConfig.items); whether it did */
+export function addToList(item: GridsterItemConfig, gridster: Gridster): boolean {
+  const list = listOf(gridster);
+  if (!list) {
+    return false;
+  }
+  if (Array.isArray(list)) {
+    list.push(item);
+  } else {
+    list.update(items => [...items, item]);
+  }
+  // an array changed in place: the template that renders it is checked
+  gridster.cdRef.markForCheck();
+  return true;
 }
 
 /**
@@ -46,14 +62,9 @@ export function moveToGrid(item: GridsterItemConfig, place: GridsterItemPlace, f
   }
   item.x = place.x;
   item.y = place.y;
-  if (Array.isArray(target)) {
-    target.push(item);
-  } else {
-    target.update(items => [...items, item]);
-  }
-  // the lists changed in place: the templates that render them are checked
+  addToList(item, to);
+  // the list changed in place: the template that renders it is checked
   from.cdRef.markForCheck();
-  to.cdRef.markForCheck();
   return true;
 }
 
@@ -65,7 +76,7 @@ export function moveToGrid(item: GridsterItemConfig, place: GridsterItemPlace, f
 export function roomIn(grid: Gridster, wanted: GridsterItemConfig, taken: GridsterItemConfig[]): GridsterItemPlace | null {
   const free = (place: GridsterItemConfig): boolean =>
     !grid.checkGridCollision(place) &&
-    !grid.grid.some(other => grid.checkCollisionTwoItems(other.$item(), place)) &&
+    ![...grid.grid, ...grid.arriving].some(other => grid.checkCollisionTwoItems(other.$item(), place)) &&
     !taken.some(other => grid.checkCollisionTwoItems(other, place));
   if (free(wanted)) {
     return { x: wanted.x, y: wanted.y, cols: wanted.cols, rows: wanted.rows };

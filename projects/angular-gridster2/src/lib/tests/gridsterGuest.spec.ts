@@ -4,6 +4,7 @@ import { By } from '@angular/platform-browser';
 
 import { Gridster } from '../gridster';
 import { GridsterConfig, GridType } from '../gridsterConfig';
+import { GridsterDraggable } from '../gridsterDraggable';
 import { GridsterGuest } from '../gridsterGuest';
 import { GridsterItem } from '../gridsterItem';
 import { GridsterItemConfig } from '../gridsterItemConfig';
@@ -101,6 +102,30 @@ describe('an item dragged over a grid it is not in', () => {
     // settled once
     ended.undo();
     expect(shown()).not.toContain('1:0,0');
+  });
+
+  it('takes no call of the api from the drop until the pushed items are kept or back', () => {
+    setup(two());
+    const guest = guestIn();
+    guest.moveTo({ x: 1, y: 0 }, pointer);
+    const ended = guest.end();
+    expect(grid.api.canPlace({ x: 3, y: 3, cols: 1, rows: 1 }).reason).toBe('busy');
+    ended.undo();
+    expect(grid.api.canPlace({ x: 3, y: 3, cols: 1, rows: 1 }).ok).toBe(true);
+  });
+
+  it('lets the target grid go when the dragged item is gone before the stop callback decides', () => {
+    setup(two());
+    const guest = guestIn();
+    guest.moveTo({ x: 1, y: 0 }, pointer);
+    const ended = guest.end();
+    // the drop waits for the callback, see GridsterDraggable.settleDrop()
+    const item = { $item: () => ({}), item: () => ({}), gridster: grid } as unknown as GridsterItem;
+    const draggable = new GridsterDraggable(item, grid, grid.zone, grid.cdRef);
+    (draggable as unknown as { dropped: unknown }).dropped = { target: grid, place: ended.place, keep: ended.keep, undo: ended.undo };
+    draggable.destroy();
+    expect(shown()).toBe('1:0,0 2:0,1');
+    expect(grid.api.canPlace({ x: 3, y: 3, cols: 1, rows: 1 }).ok).toBe(true);
   });
 
   it('puts the pushed items back when the drop is undone', () => {

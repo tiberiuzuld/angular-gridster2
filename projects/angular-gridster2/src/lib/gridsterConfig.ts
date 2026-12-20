@@ -61,6 +61,38 @@ export enum DirTypes {
 
 export type dirTypes = 'ltr' | 'rtl';
 
+/** see GridsterApi.updateItem() */
+export interface GridsterPlaceOptions {
+  /**
+   * Which way the items in the way go first: the others are tried when there is no room. Only the ones
+   * pushDirections allows. Without it, the way the item moves or grows to the side or up, and down for the rest. Right
+   * is towards the higher columns.
+   */
+  direction?: 'up' | 'down' | 'left' | 'right';
+}
+
+/**
+ * Why an item could not be placed:
+ * - notFound: it is not an item of this grid
+ * - notAllowed: the place is outside the grid or no whole number of cells, the size is not within the limits of the
+ *   item, itemValidateCallback refuses it, an item to change is read-only, or an item to add is in the grid already,
+ *   or is read-only in a grid without the items option
+ * - noRoom: the items in the way cannot make room
+ * - busy: an item is being dragged, resized or dropped, the call comes from a callback of another one, or the first
+ *   items are not in the grid yet, as in initCallback
+ */
+export type GridsterPlaceReason = 'notFound' | 'notAllowed' | 'noRoom' | 'busy';
+
+/** where an item was placed, and the items that made room for it; or why it was not, and then nothing changed */
+export type GridsterPlaceResult =
+  | {
+      ok: true;
+      reason: null;
+      place: GridsterItemPlace;
+      moved: { item: GridsterItemConfig; from: { x: number; y: number }; to: { x: number; y: number } }[];
+    }
+  | { ok: false; reason: GridsterPlaceReason; place: null; moved: [] };
+
 export type GridsterApi = {
   calculateLayout: () => void;
   resize: () => void;
@@ -68,6 +100,25 @@ export type GridsterApi = {
   getFirstPossiblePosition: (item: GridsterItemConfig) => GridsterItemConfig;
   getLastPossiblePosition: (item: GridsterItemConfig) => GridsterItemConfig;
   getItemComponent: (item: GridsterItemConfig) => GridsterItem | undefined;
+  /**
+   * Moves or resizes an item from code: the items in the way make room, also in a grid without pushItems. The new
+   * places are written into the items, and itemChangeCallback is called for each. When there is no room nothing
+   * changes, and the result says why. Only this item: the others of its group stay. With a compactType the grid is
+   * compacted after this, as after a drag: the items can end at other places than the result says.
+   */
+  updateItem: (item: GridsterItemConfig, change: Partial<GridsterItemPlace>, options?: GridsterPlaceOptions) => GridsterPlaceResult;
+  /**
+   * Adds an item at its own place: the items there make room. Without x and y, or with -1, at the first free
+   * place. The item goes into the list of the grid, see GridsterConfig.items; without that option the app adds it
+   * to its list itself when the result is ok, right after the call and before any await: the grid keeps the cells for
+   * it only until the next rendering, at most half a second. A read-only item needs that option.
+   */
+  addItem: (item: GridsterItemConfig, options?: GridsterPlaceOptions) => GridsterPlaceResult;
+  /**
+   * What updateItem(), or addItem() for an item that is not in the grid, would do, with nothing changed.
+   * itemValidateCallback is called for the places that are tried.
+   */
+  canPlace: (item: GridsterItemConfig, change?: Partial<GridsterItemPlace>, options?: GridsterPlaceOptions) => GridsterPlaceResult;
   /** the selected items, in the order they were selected, see Selectable */
   getSelectedItems: () => GridsterItemConfig[];
   /** selects these items and no other; none with an empty list */

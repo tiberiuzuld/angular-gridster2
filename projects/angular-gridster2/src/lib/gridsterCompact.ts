@@ -137,7 +137,11 @@ export class GridsterCompact {
     let maxYInRow = 0;
 
     // the items that are not compacted stay where they are: the others flow around them
-    const fixed = this.gridster.grid.filter((widget: GridsterItem) => widget.$item().compactEnabled === false && !widget.notPlaced);
+    // so do those that are not rendered yet, until they are
+    const fixed = [
+      ...this.gridster.grid.filter((widget: GridsterItem) => widget.$item().compactEnabled === false && !widget.notPlaced),
+      ...this.gridster.arriving
+    ];
 
     sortedItems.forEach((widget: GridsterItem) => {
       const item = widget.$item();

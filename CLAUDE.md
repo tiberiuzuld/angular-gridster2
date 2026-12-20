@@ -44,6 +44,8 @@ in `e2e/README.md`.
   the two into `gridster.$options()`. Callbacks are read from the raw `gridster.options()`.
 - `gridsterItemConfig.ts` is the type of an item of the app. `item()` is the app's object, `$item()` the copy
   the grid works on during a drag; the grid writes `x`, `y`, `cols`, `rows` back into the app's object.
+- `gridsterPlacer.ts` is `updateItem`, `addItem` and `canPlace` of the api: it pushes with `GridsterPush` and saves all
+  of it or nothing.
 - Other parts, each owned by the grid: `gridsterCompact`, `gridsterEmptyCell` (clicks, drops and drags on free
   cells), `gridsterSelection`, `gridsterRenderer`, `gridsterScroll` (auto-scroll during a drag),
   `gridsterDragOut` and `gridsterGuest` (an item dragged over a grid it is not in).

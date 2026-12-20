@@ -2,6 +2,11 @@ import { Gridster } from './gridster';
 import { GridsterItem } from './gridsterItem';
 import { GridsterItemConfig } from './gridsterItemConfig';
 
+/**
+ * Makes the items in the way of a resized one smaller, see pushResizeItems.
+ * @deprecated for apps: give each item its size with updateItem() of GridsterApi. The grid uses it itself; it will not
+ *   be exported anymore in a later major version.
+ */
 export class GridsterPushResize {
   public fromSouth = 'fromSouth';
   public fromNorth = 'fromNorth';

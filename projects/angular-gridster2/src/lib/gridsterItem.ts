@@ -67,34 +67,7 @@ export class GridsterItem implements OnInit, OnDestroy {
   private readonly zone = inject(NgZone);
 
   $item: Signal<GridsterItemConfig> = computed<GridsterItemConfig>(() => {
-    return GridsterUtils.merge({}, this.item(), {
-      cols: undefined,
-      rows: undefined,
-      x: undefined,
-      y: undefined,
-      layerIndex: undefined,
-      dragEnabled: undefined,
-      pushEnabled: undefined,
-      resizeEnabled: undefined,
-      compactEnabled: undefined,
-      itemAspectRatio: undefined,
-      maxItemRows: undefined,
-      minItemRows: undefined,
-      maxItemCols: undefined,
-      minItemCols: undefined,
-      maxItemArea: undefined,
-      minItemArea: undefined,
-      resizableHandles: {
-        s: undefined,
-        e: undefined,
-        n: undefined,
-        w: undefined,
-        se: undefined,
-        ne: undefined,
-        sw: undefined,
-        nw: undefined
-      }
-    });
+    return GridsterUtils.copyOfItem(this.item());
   });
   top: number;
   left: number;

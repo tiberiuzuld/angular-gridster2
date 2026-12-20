@@ -313,6 +313,10 @@ export class GridsterResizable implements KeyboardInteraction {
 
   /** the end of a resize, with the pointer or the keyboard: keeps it as the stop callback decides, or undoes it */
   private endResize(e: Event | null, keep: boolean, done: () => void, undone: () => void): void {
+    this.gridster.settle(() => this.settleResize(e, keep, done, undone));
+  }
+
+  private settleResize(e: Event | null, keep: boolean, done: () => void, undone: () => void): void {
     this.gridster.dragInProgress = false;
     this.resizeEventScrollType = {
       west: false,
@@ -342,7 +346,7 @@ export class GridsterResizable implements KeyboardInteraction {
       const settle = (then: () => void) => (): void => {
         gridster.dropPending = false;
         if (this.gridster) {
-          then();
+          gridster.settle(then);
         }
       };
       gridster.dropPending = true;

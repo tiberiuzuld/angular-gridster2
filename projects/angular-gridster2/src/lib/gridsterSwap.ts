@@ -1,6 +1,11 @@
 import { Gridster } from './gridster';
 import { GridsterItem } from './gridsterItem';
 
+/**
+ * Changes the places of a dragged item and the ones it is dragged onto, see swap.
+ * @deprecated for apps: give the items their new places, see GridsterApi. The grid uses it itself; it will not be
+ *   exported anymore in a later major version.
+ */
 export class GridsterSwap {
   /** the items that changed places with the dragged one: one, or all those it was moved onto */
   private swapedItems: GridsterItem[] = [];

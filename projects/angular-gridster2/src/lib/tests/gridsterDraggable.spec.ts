@@ -39,6 +39,7 @@ function createDraggable(options: Record<string, unknown> = {}): GridsterDraggab
     }),
     previewStyle: vi.fn(),
     renderer,
+    settle: (end: () => void) => end(),
     updateGrid: vi.fn()
   };
   const gridsterItem = {
@@ -127,6 +128,7 @@ describe('GridsterDraggable', () => {
         swap: false
       })),
       previewStyle: vi.fn(),
+      settle: (end: () => void) => end(),
       updateGrid: vi.fn(),
       checkGridCollision: vi.fn(() => false),
       checkCollision: vi.fn(() => false),

@@ -131,6 +131,9 @@ those of a group that are one above the other are resized together.
 | `getFirstPossiblePosition(item)`                | a copy of the item at the first free place                          |
 | `getLastPossiblePosition(item)`                 | a copy of the item at the last free place                           |
 | `getItemComponent(item)`                        | the component of an item                                            |
+| `updateItem(item, change, options?)`            | moves or resizes an item; those in the way make room                |
+| `addItem(item, options?)`                       | adds an item at its place; those there make room                    |
+| `canPlace(item, change?, options?)`             | what these two would do, with nothing changed                       |
 | `getSelectedItems()`, `setSelectedItems(items)` | the selection, see `selectable`                                     |
 
 ## Recipes
@@ -156,6 +159,34 @@ drags the item. The names of both classes are options: `draggable.ignoreContentC
   <p>Nothing here drags the item</p>
 </gridster-item>
 ```
+
+### Move, resize or add an item from code
+
+The items in the way are pushed, also in a grid without `pushItems`. Either all of it is done, or nothing changes
+and the result says why.
+
+```typescript
+const result = api.updateItem(item, { cols: 3, rows: 2 });
+if (!result.ok) {
+  console.log(result.reason); // notFound, notAllowed, noRoom or busy
+}
+
+api.updateItem(item, { x: 4 }, { direction: 'down' }); // which way the others go first
+api.canPlace(item, { x: 4 }).ok; // only asks
+
+// with options.items the grid adds it to that list
+api.addItem({ x: 0, y: 0, cols: 2, rows: 1 });
+// without it, add it to yours right after the call, before any await: its cells are kept only until it renders
+if (api.addItem(newItem).ok) {
+  this.dashboard.push(newItem);
+}
+```
+
+With a `compactType` the grid is compacted right after, as after a drag: the items can end at other places than the
+result says.
+
+This replaces `new GridsterPush(itemComponent)` in apps: `GridsterPush`, `GridsterPushResize` and `GridsterSwap` still
+work, but are deprecated.
 
 ### Two grids that exchange items
 

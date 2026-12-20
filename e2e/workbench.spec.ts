@@ -253,7 +253,7 @@ test('a drag is logged in the callbacks, an item takes its own settings, and eve
   await page.getByRole('tab', { name: 'API', exact: true }).click();
   await page.locator('.wb-methods').waitFor();
   const methods = await page.locator('.wb-methods dt code').allTextContents();
-  check('the api is described', methods.length === 8, methods);
+  check('the api is described', methods.length === 11, methods);
   for (const call of await page.locator('.wb-methods dt button').all()) {
     await call.click();
   }
@@ -263,7 +263,10 @@ test('a drag is logged in the callbacks, an item takes its own settings, and eve
     .evaluateAll(all => Object.fromEntries(all.map(a => [a.getAttribute('data-method'), a.textContent!.trim()])));
   check(
     'every method answers',
-    Object.keys(answers).length === 8 &&
+    Object.keys(answers).length === 11 &&
+      /^Answer: (ok, at|not possible: noRoom)/.test(answers['updateItem']) &&
+      /^Answer: ok, at \{ x: 0, y: 0, cols: 1, rows: 1 \}; moved: \[\d/.test(answers['addItem']) &&
+      /^Answer: (ok, at|not possible: (noRoom|notAllowed))/.test(answers['canPlace']) &&
       /^Answer: true/.test(answers['getNextPossiblePosition']) &&
       /\{ x: \d+, y: \d+, cols: 1, rows: 1 \}/.test(answers['getFirstPossiblePosition']) &&
       /\{ x: \d+, y: \d+, cols: 1, rows: 1 \}/.test(answers['getLastPossiblePosition']) &&

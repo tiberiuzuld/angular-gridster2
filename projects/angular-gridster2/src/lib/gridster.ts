@@ -1,5 +1,6 @@
 import { isPlatformBrowser, NgStyle } from '@angular/common';
 import {
+  AfterContentInit,
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
@@ -30,6 +31,7 @@ import { GridsterConfigService } from './gridsterConfig.constant';
 import { GridsterEmptyCell } from './gridsterEmptyCell';
 import { GridsterItem } from './gridsterItem';
 import { GridsterItemConfig } from './gridsterItemConfig';
+import { GridsterPlacer } from './gridsterPlacer';
 import { GridsterPreview } from './gridsterPreview';
 import { GridsterRenderer } from './gridsterRenderer';
 import { GridsterSelection } from './gridsterSelection';
@@ -45,7 +47,7 @@ import { GridsterUtils } from './gridsterUtils';
   encapsulation: ViewEncapsulation.None,
   imports: [NgStyle, GridsterPreview]
 })
-export class Gridster implements OnInit, OnDestroy {
+export class Gridster implements AfterContentInit, OnInit, OnDestroy {
   readonly renderer = inject(Renderer2);
   readonly cdRef = inject(ChangeDetectorRef);
   readonly zone = inject(NgZone);
@@ -60,6 +62,9 @@ export class Gridster implements OnInit, OnDestroy {
     getFirstPossiblePosition: (item: GridsterItemConfig) => this.getFirstPossiblePosition(item),
     getLastPossiblePosition: (item: GridsterItemConfig) => this.getLastPossiblePosition(item),
     getItemComponent: (item: GridsterItemConfig) => this.getItemComponent(item),
+    updateItem: (item, change, options) => this.placer.updateItem(item, change, options),
+    addItem: (item, options) => this.placer.addItem(item, options),
+    canPlace: (item, change, options) => this.placer.canPlace(item, change, options),
     getSelectedItems: () => this.selection.items(),
     setSelectedItems: (items: GridsterItemConfig[]) => this.selection.select(items)
   };
@@ -80,6 +85,10 @@ export class Gridster implements OnInit, OnDestroy {
    * of this grid keep off its cells. All there is of it is where it is.
    */
   guest: GridsterItem | null = null;
+  /** items added with addItem() of the api that are not rendered yet: they have their cells, and can be pushed */
+  arriving: GridsterItem[] = [];
+  /** how many drops are being saved or undone: the items are not all at their places, see settle() */
+  settling = 0;
   /**
    * where the dragged item is inserted on the drop, see Draggable.insertLine: shown as a line above those cells,
    * or before them with column
@@ -179,6 +188,7 @@ export class Gridster implements OnInit, OnDestroy {
   compact: GridsterCompact = new GridsterCompact(this);
   selection: GridsterSelection = new GridsterSelection(this);
   gridRenderer: GridsterRenderer = new GridsterRenderer(this);
+  readonly placer = new GridsterPlacer(this);
 
   calculateLayout$ = new Subject<void>();
 
@@ -245,6 +255,20 @@ export class Gridster implements OnInit, OnDestroy {
     const layerIndex = item.layerIndex === undefined ? defaultLayerIndex : item.layerIndex;
     const layerIndex2 = item2.layerIndex === undefined ? defaultLayerIndex : item2.layerIndex;
     return layerIndex === layerIndex2;
+  }
+
+  /** runs the end of a drag or resize: the api takes no calls from the callbacks of the app until it is over */
+  settle(end: () => void): void {
+    this.settling++;
+    try {
+      end();
+    } finally {
+      this.settling--;
+    }
+  }
+
+  ngAfterContentInit(): void {
+    this.placer.ready = true;
   }
 
   ngOnInit(): void {
@@ -438,6 +462,7 @@ export class Gridster implements OnInit, OnDestroy {
     }
     this.emptyCell.destroy();
     this.emptyCell = null!;
+    this.placer.destroy();
     this.selection.destroy();
     this.compact.destroy();
     this.compact = null!;
@@ -557,8 +582,8 @@ export class Gridster implements OnInit, OnDestroy {
     let rows = $options.minRows;
     let columns = $options.minCols;
 
-    for (let i = this.grid.length - 1; i >= 0; i--) {
-      const widget = this.grid[i];
+    for (let i = this.grid.length + this.arriving.length - 1; i >= 0; i--) {
+      const widget = this.grid[i] ?? this.arriving[i - this.grid.length];
       if (!widget.notPlaced) {
         const $item = widget.$item();
         rows = Math.max(rows, $item.y + $item.rows);
@@ -973,6 +998,7 @@ export class Gridster implements OnInit, OnDestroy {
 
   addItem(itemComponent: GridsterItem): void {
     this.forgetPlaces();
+    this.placer.arrived(itemComponent.item());
     const $item = itemComponent.$item();
     const item = itemComponent.item();
     const $options = this.$options();
@@ -1113,11 +1139,33 @@ export class Gridster implements OnInit, OnDestroy {
   private clampItemSize(itemComponent: GridsterItem): void {
     const $item = itemComponent.$item();
     const item = itemComponent.item();
-    const $options = this.$options();
     // the grid writes the new size back to the item, which a read-only item does not allow
     if (Object.isFrozen(item)) {
       return;
     }
+    const { cols, rows } = this.sizeWithinLimits($item);
+    if (cols !== $item.cols || rows !== $item.rows) {
+      $item.cols = item.cols = cols;
+      $item.rows = item.rows = rows;
+      itemComponent.itemChanged();
+    }
+  }
+
+  /** the size a new item gets: the default one where it has none, within its limits */
+  sizeOfNew($item: GridsterItemConfig): { cols: number; rows: number } {
+    const $options = this.$options();
+    const size = (asked: number | undefined, byDefault: number): number => (asked === undefined || asked === -1 ? byDefault : asked);
+    return this.sizeWithinLimits({
+      ...$item,
+      cols: size($item.cols, $options.defaultItemCols),
+      rows: size($item.rows, $options.defaultItemRows)
+    });
+  }
+
+  /** the size of an item, changed to the nearest one its limits allow, when there is one */
+  private sizeWithinLimits($item: GridsterItemConfig): { cols: number; rows: number } {
+    const $options = this.$options();
+    const asked = { cols: $item.cols, rows: $item.rows };
     const clamp = (size: number, itemMin: number | undefined, itemMax: number | undefined, gridMin: number, gridMax: number): number => {
       // the limits are read exactly like checkGridCollision() reads them, so only a size it rejects is changed
       const min = itemMin === undefined ? gridMin : itemMin;
@@ -1132,17 +1180,12 @@ export class Gridster implements OnInit, OnDestroy {
     const cols = clamp($item.cols, $item.minItemCols, $item.maxItemCols, $options.minItemCols, $options.maxItemCols);
     const rows = clamp($item.rows, $item.minItemRows, $item.maxItemRows, $options.minItemRows, $options.maxItemRows);
     if (cols === $item.cols && rows === $item.rows) {
-      return;
+      return asked;
     }
     const minArea = $item.minItemArea === undefined ? $options.minItemArea : $item.minItemArea;
     const maxArea = $item.maxItemArea === undefined ? $options.maxItemArea : $item.maxItemArea;
     // leave the item alone when the new size would only trade one broken limit for another
-    if (cols * rows < minArea || cols * rows > maxArea) {
-      return;
-    }
-    $item.cols = item.cols = cols;
-    $item.rows = item.rows = rows;
-    itemComponent.itemChanged();
+    return cols * rows < minArea || cols * rows > maxArea ? asked : { cols, rows };
   }
 
   removeItem(itemComponent: GridsterItem): void {
@@ -1245,11 +1288,12 @@ export class Gridster implements OnInit, OnDestroy {
         return this.grid[i];
       }
     }
-    const guest = this.guest;
-    if (guest && guest.$item() !== item && this.checkCollisionTwoItems(guest.$item(), item)) {
-      return guest;
-    }
-    return false;
+    return this.notInGrid().find(other => other.$item() !== item && this.checkCollisionTwoItems(other.$item(), item)) ?? false;
+  }
+
+  /** items that have cells in the grid and are not of it, or not yet */
+  private notInGrid(): GridsterItem[] {
+    return this.guest ? [...this.arriving, this.guest] : this.arriving;
   }
 
   findItemsWithItem(item: GridsterItemConfig): GridsterItem[] {
@@ -1261,10 +1305,7 @@ export class Gridster implements OnInit, OnDestroy {
         a.push(this.grid[i]);
       }
     }
-    const guest = this.guest;
-    if (guest && guest.$item() !== item && this.checkCollisionTwoItems(guest.$item(), item)) {
-      a.push(guest);
-    }
+    a.push(...this.notInGrid().filter(other => other.$item() !== item && this.checkCollisionTwoItems(other.$item(), item)));
     return a;
   }
 
@@ -1285,7 +1326,7 @@ export class Gridster implements OnInit, OnDestroy {
   /** the places of the other items that share a row with the given one, where it is now */
   private placesOnRows(item: GridsterItemConfig): GridsterItemConfig[] {
     const places = this.places?.() ?? this.grid.map(widget => widget.$item());
-    const all = this.guest ? [...places, this.guest.$item()] : places;
+    const all = [...places, ...this.notInGrid().map(other => other.$item())];
     return all.filter(place => place !== item && place.y < item.y + item.rows && place.y + place.rows > item.y);
   }
 
@@ -1363,7 +1404,7 @@ export class Gridster implements OnInit, OnDestroy {
 
   getLastPossiblePosition = (item: GridsterItemConfig): GridsterItemConfig => {
     let farthestItem: { y: number; x: number } = { y: 0, x: 0 };
-    farthestItem = this.grid.reduce((prev: { y: number; x: number }, curr: GridsterItem) => {
+    farthestItem = [...this.grid, ...this.arriving].reduce((prev: { y: number; x: number }, curr: GridsterItem) => {
       const $item = curr.$item();
       const currCoords = {
         y: $item.y + $item.rows - 1,
