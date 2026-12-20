@@ -13,6 +13,7 @@ npm run build-lib              # the library, to dist/angular-gridster2
 npm run build-e2e              # the library, then a development build of the demo
 npm run e2e                    # browser tests (Playwright, Chromium and Firefox), about 3 min
 npm run e2e -- drag.spec --project=chromium   # one file, one browser
+npm run benchmark -- <label>    # times a grid of 1,000 items; compare two versions: see e2e/README.md
 npm run build                  # production build of the demo: run it before pushing a change to the demo
 npm run lint
 npx prettier --check projects src e2e

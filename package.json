@@ -14,6 +14,7 @@
     "test-lib": "ng test angular-gridster2",
     "build-e2e": "npm run build-lib && ng build --configuration development",
     "e2e": "playwright test -c e2e",
+    "benchmark": "node e2e/benchmark.mjs",
     "lint": "ng lint",
     "watch": "ng build --watch --configuration development",
     "deploy": "ng deploy",

@@ -45,3 +45,25 @@ browser, in two halves (`--shard`). To run one of them:
 ```sh
 CI=1 npm run e2e -- --project=firefox --shard=2/2
 ```
+
+## Benchmark
+
+`benchmark.mjs` times a grid of 1,000 items in Chromium: its first render, a drag that pushes and a resize, in a
+full grid and in one with gaps. To see what a change of the library does, run it before and after:
+
+```sh
+npm run build-e2e && npm run benchmark -- before
+# change the library
+npm run build-e2e && npm run benchmark -- after
+npm run benchmark -- --compare before after
+```
+
+- `step` is the work of the grid for one move of the pointer, `frame` the same until the browser has drawn it;
+  p95 is the time that 95% of them stay under. A frame has 16 ms at 60 per second.
+- The comparison also tells whether the items went to the same places at each step.
+- `ITEMS=300`, `RUNS=1` and `ONLY='^gaps'` (a pattern for the names) make it smaller. The results are saved in
+  `tmp/`, which is not in git.
+- It is not a test and does not run on CI: compare only results of the same machine, with nothing else running.
+
+In the Playwright image, use the command above with `node e2e/benchmark.mjs before` in place of
+`npx playwright test -c e2e`.
