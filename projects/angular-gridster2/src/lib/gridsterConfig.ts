@@ -179,6 +179,14 @@ export type GridsterConfig = {
   enableEmptyCellDrop?: boolean;
   enableEmptyCellDrag?: boolean;
   enableOccupiedCellDrop?: boolean;
+  /**
+   * With enableEmptyCellDrop and pushItems: during the drag of a new item over the grid, the items under it
+   * move out of its way as for the drag of one of them, and go back when it leaves. A drop keeps them there,
+   * and emptyCellDropCallback gets the place they made. Over items that cannot be pushed the new item keeps the
+   * last place it had, as the preview shows, and has none when it came in there. In place of
+   * enableOccupiedCellDrop.
+   */
+  pushItemsOnDrop?: boolean;
   emptyCellClickCallback?: (event: MouseEvent, item: GridsterItemConfig) => void;
   emptyCellContextMenuCallback?: (event: MouseEvent, item: GridsterItemConfig) => void;
   emptyCellDropCallback?: (event: DragEvent, item: GridsterItemConfig) => void;

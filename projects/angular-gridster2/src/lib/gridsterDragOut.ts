@@ -2,7 +2,7 @@ import type { Gridster } from './gridster';
 import { DirTypes } from './gridsterConfig';
 import type { GridsterItem } from './gridsterItem';
 import type { GridsterItemConfig, GridsterItemPlace } from './gridsterItemConfig';
-import { GridsterPush } from './gridsterPush';
+import { GridsterGuest } from './gridsterGuest';
 import { GridsterUtils } from './gridsterUtils';
 
 type Pointer = Pick<MouseEvent, 'clientX' | 'clientY'>;
@@ -74,15 +74,8 @@ export class GridsterDragOut {
   /** the item is outside its grid */
   active = false;
   private target: Gridster | null = null;
-  /** the cells in the target, with what the item is: the target checks its own limits against it */
-  private candidate: GridsterItemConfig | null = null;
-  /** the candidate has a place in the target */
-  private placed = false;
-  /** pushes the items of the target out of the way of the candidate */
-  private push: GridsterPush | null = null;
-  /** the candidate as an item of the target: all there is of it is where it is */
-  private guest: GridsterItem | null = null;
-  private lastPointer: Pointer | null = null;
+  /** the item as a guest of the target: it has cells there, and the target pushes its own items for it */
+  private guest: GridsterGuest | null = null;
   /** where the pointer holds the item, from its top left corner */
   private grab = { x: 0, y: 0 };
   /** whether each grid met in this drag takes the item */
@@ -131,69 +124,14 @@ export class GridsterDragOut {
     const over = this.gridUnder(pointer);
     const target = over && over !== this.gridster && this.accepts(over) ? over : null;
     if (target !== this.target) {
-      this.leaveTarget();
-      if (target) {
-        this.enterTarget(target);
-      }
+      this.guest?.leave();
+      this.target = target;
+      // the target checks its own limits against what the item is
+      this.guest = target ? new GridsterGuest(target, { ...this.gridsterItem.$item() }) : null;
     }
-    if (target) {
-      this.placeIn(target, this.cellsIn(target, left, top), pointer);
+    if (target && this.guest) {
+      this.guest.moveTo(this.cellsIn(target, left, top), pointer);
     }
-    this.lastPointer = { clientX: pointer.clientX, clientY: pointer.clientY };
-  }
-
-  private enterTarget(target: Gridster): void {
-    const candidate: GridsterItemConfig = { ...this.gridsterItem.$item() };
-    this.target = target;
-    this.candidate = candidate;
-    this.placed = false;
-    // the target pushes for the item as for one of its own: all a push needs of it is where it is
-    this.guest = { $item: () => candidate, gridster: target } as unknown as GridsterItem;
-    this.push = new GridsterPush(this.guest, true);
-    target.dragInProgress = true;
-  }
-
-  /** moves the item to other cells of the target, as a drag of one of its own items would: it pushes what is there */
-  private placeIn(target: Gridster, cell: { x: number; y: number }, pointer: Pointer): void {
-    const candidate = this.candidate!;
-    const push = this.push!;
-    const previous = this.placed ? { x: candidate.x, y: candidate.y } : null;
-    if (!previous || previous.x !== cell.x || previous.y !== cell.y) {
-      candidate.x = cell.x;
-      candidate.y = cell.y;
-      // the items of the target keep off its cells, as they are pushed and as they go back
-      target.guest = this.guest;
-      // from the cells it had; as it comes in, from where the pointer comes
-      const rtl = target.$options().dirType === DirTypes.RTL ? -1 : 1;
-      const from = previous ?? {
-        x: cell.x - Math.sign(pointer.clientX - (this.lastPointer?.clientX ?? pointer.clientX)) * rtl,
-        y: cell.y - Math.sign(pointer.clientY - (this.lastPointer?.clientY ?? pointer.clientY))
-      };
-      let direction = push.fromNorth;
-      if (from.x < cell.x) {
-        direction = push.fromWest;
-      } else if (from.x > cell.x) {
-        direction = push.fromEast;
-      } else if (from.y > cell.y) {
-        direction = push.fromSouth;
-      }
-      push.pushItems(direction, target.$options().disablePushOnDrag, previous ?? undefined);
-      if (!target.checkCollision(candidate)) {
-        this.placed = true;
-      } else if (previous) {
-        candidate.x = previous.x;
-        candidate.y = previous.y;
-      }
-      push.checkPushBack();
-      if (!this.placed) {
-        target.guest = null;
-      }
-    }
-    target.movingItem = this.placed ? candidate : null;
-    // with the compact type of the target: the place the item would end at
-    target.previewStyle(true);
-    // the items it pushed can be past the last row or column
-    target.zone.run(() => target.updateGrid());
   }
 
   /** the item is back in its grid, or dropped: where it was dropped, when it was outside */
@@ -209,54 +147,10 @@ export class GridsterDragOut {
     }
     // back to where its grid has it
     this.gridsterItem.setSize();
-    const { target, candidate, push } = this;
-    const place = candidate && this.placed ? { x: candidate.x, y: candidate.y, cols: candidate.cols, rows: candidate.rows } : null;
-    this.hidePreview();
-    this.target = this.candidate = this.push = this.guest = this.lastPointer = null;
-    const settle = (keep: boolean): void => {
-      if (!push) {
-        return;
-      }
-      // not in a target that is gone by now
-      if (target?.emptyCell) {
-        if (keep && place) {
-          push.setPushedItems();
-        } else {
-          push.restoreItems();
-        }
-      }
-      push.destroy();
-    };
-    return { target, place, keep: () => settle(true), undo: () => settle(false) };
-  }
-
-  /** the item is not over the target anymore: its items go back */
-  private leaveTarget(): void {
-    const { target, push } = this;
-    if (push) {
-      if (target?.emptyCell) {
-        push.restoreItems();
-      }
-      push.destroy();
-    }
-    this.hidePreview();
-    this.target = this.candidate = this.push = this.guest = null;
-  }
-
-  private hidePreview(): void {
     const target = this.target;
-    if (!target?.emptyCell) {
-      return;
-    }
-    if (target.movingItem === this.candidate) {
-      target.movingItem = null;
-      target.previewStyle();
-    }
-    if (target.guest === this.guest) {
-      target.guest = null;
-    }
-    target.dragInProgress = false;
-    target.zone.run(() => target.updateGrid());
+    const ended = this.guest?.end();
+    this.target = this.guest = null;
+    return { target, place: ended?.place ?? null, keep: () => ended?.keep(), undo: () => ended?.undo() };
   }
 
   private accepts(target: Gridster): boolean {

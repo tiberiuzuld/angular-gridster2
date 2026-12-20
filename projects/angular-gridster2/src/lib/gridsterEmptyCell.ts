@@ -1,5 +1,6 @@
 import { Gridster } from './gridster';
 import { DirTypes } from './gridsterConfig';
+import { GridsterGuest } from './gridsterGuest';
 import { GridsterItemConfig } from './gridsterItemConfig';
 import { GridsterUtils } from './gridsterUtils';
 
@@ -59,9 +60,13 @@ export class GridsterEmptyCell {
   /** the free cells shown under the mouse */
   hoverItem: GridsterItemConfig | null = null;
 
+  /** the new item dragged over the grid, which pushes the items there, see pushItemsOnDrop */
+  private dropGuest: GridsterGuest | null = null;
+
   constructor(private gridster: Gridster) {}
 
   destroy(): void {
+    this.leaveDrop();
     this.removeHoverListeners();
     this.removeWindowListeners();
     if (this.gridster.previewStyle) {
@@ -121,6 +126,7 @@ export class GridsterEmptyCell {
         };
       });
       this.removeDocumentDragendListenerFn = this.gridster.renderer.listen('document', 'dragend', () => {
+        this.leaveDrop();
         this.gridster.movingItem = null;
         this.gridster.previewStyle();
       });
@@ -130,6 +136,7 @@ export class GridsterEmptyCell {
       this.removeEmptyCellDragoverListenerFn &&
       this.removeDocumentDragendListenerFn
     ) {
+      this.leaveDrop();
       this.removeEmptyCellDropListenerFn();
       this.removeEmptyCellDragoverListenerFn();
       this.removeDocumentDragendListenerFn();
@@ -292,11 +299,52 @@ export class GridsterEmptyCell {
         return;
       }
     }
+    this.leaveDrop();
     this.gridster.movingItem = null;
     this.gridster.previewStyle();
   };
 
+  /** whether the items of the grid make room for a new item dragged over it, see pushItemsOnDrop */
+  private pushesOnDrop(): boolean {
+    const $options = this.gridster.$options();
+    return $options.pushItemsOnDrop && $options.pushItems && !this.gridster.mobile;
+  }
+
+  /**
+   * A new item dragged over the grid, with pushItemsOnDrop: it takes the cells under the pointer, and the items
+   * there move out of its way as for the drag of one of them.
+   * @returns the item, where it has a place
+   */
+  private dragOverPushing(e: DragEvent): GridsterItemConfig | undefined {
+    const item = this.itemAtCell(this.getCellFromEvent(e));
+    if (!this.dropGuest) {
+      this.dropGuest = new GridsterGuest(this.gridster, { ...item });
+    }
+    this.dropGuest.moveTo(item, e);
+    return this.dropGuest.placed ? this.dropGuest.item : undefined;
+  }
+
+  /** the new item is not over the grid anymore: the items it pushed go back */
+  private leaveDrop(): void {
+    this.dropGuest?.leave();
+    this.dropGuest = null;
+  }
+
   emptyCellDragDrop = (e: DragEvent): void => {
+    if (this.dropGuest || this.pushesOnDrop()) {
+      this.dragOverPushing(e);
+      const ended = this.dropGuest!.end();
+      this.dropGuest = null;
+      if (ended.place && this.gridster.options().emptyCellDropCallback) {
+        // the items it pushed stay where they are: the app adds the item at its place
+        ended.keep();
+        this.gridster.options().emptyCellDropCallback!(e, ended.place);
+      } else {
+        ended.undo();
+      }
+      this.gridster.cdRef.markForCheck();
+      return;
+    }
     const item = this.getValidItemFromEvent(e);
     this.gridster.movingItem = null;
     this.gridster.previewStyle();
@@ -313,6 +361,16 @@ export class GridsterEmptyCell {
   emptyCellDragOver = (e: DragEvent): void => {
     e.preventDefault();
     e.stopPropagation();
+    if (this.pushesOnDrop()) {
+      // the preview is the guest's own
+      if (e.dataTransfer) {
+        e.dataTransfer.dropEffect = this.dragOverPushing(e) ? 'move' : 'none';
+      } else {
+        this.dragOverPushing(e);
+      }
+      return;
+    }
+    this.leaveDrop();
     const item = this.getValidItemFromEvent(e);
     if (item) {
       if (e.dataTransfer) {

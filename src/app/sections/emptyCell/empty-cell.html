@@ -21,6 +21,9 @@
   <mat-checkbox [(ngModel)]="options.enableOccupiedCellDrop" (ngModelChange)="changedOptions()" [disabled]="!options.enableEmptyCellDrop">
     Enable drop on occupied cell
   </mat-checkbox>
+  <mat-checkbox [(ngModel)]="options.pushItemsOnDrop" (ngModelChange)="changedOptions()" [disabled]="!options.enableEmptyCellDrop">
+    Push items on drop
+  </mat-checkbox>
   <mat-checkbox [(ngModel)]="options.enableEmptyCellDrag" (ngModelChange)="changedOptions()"> Enable drag to add </mat-checkbox>
   <mat-form-field>
     <mat-label>Drag Max Cols</mat-label>

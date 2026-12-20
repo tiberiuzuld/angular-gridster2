@@ -1,5 +1,5 @@
 import { test } from '@playwright/test';
-import { check, fixedGrid, grid, setup } from './helpers';
+import { check, fixedGrid, grid, items, overlaps, setup } from './helpers';
 
 test('empty cell: scrollbar (#894), default item near the edge (#912), minimum size drag (#417)', async ({ page }) => {
   const base = fixedGrid({
@@ -101,4 +101,115 @@ test('#1047: the free cells under the mouse are shown, not under an item, a touc
   check('back with the next move', await hover.isVisible());
   await page.mouse.move(g.rect.right + 50, g.rect.bottom + 50);
   check('gone when the mouse leaves', !(await hover.isVisible()));
+});
+
+test('pushItemsOnDrop: a new item dragged over the grid pushes the items there, which go back when it leaves and stay on a drop', async ({
+  page
+}) => {
+  const options = fixedGrid({
+    enableEmptyCellDrop: true,
+    pushItemsOnDrop: true,
+    pushItems: true,
+    __record: ['emptyCellDropCallback'],
+    draggable: { enabled: true }
+  });
+  const start = [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 1 },
+    { id: 2, x: 2, y: 0, cols: 1, rows: 1 },
+    { id: 3, x: 0, y: 1, cols: 1, rows: 1 }
+  ];
+  await setup(page, options, start);
+  const g = await grid(page);
+  const at = (x: number, y: number) => ({
+    x: g.rect.left + g.border[3] + g.padding[3] + x * g.curColWidth + 30,
+    y: g.rect.top + g.border[0] + g.padding[0] + y * g.curRowHeight + 30
+  });
+  /** a drag from another place on the page: the events the browser sends the grid */
+  const send = (type: string, p: { x: number; y: number }, related = false) =>
+    page.evaluate(
+      ({ type, p, related }) => {
+        const el = document.querySelector('gridster')!;
+        const target = type === 'dragend' ? document.body : el;
+        target.dispatchEvent(
+          new DragEvent(type, { bubbles: true, cancelable: true, clientX: p.x, clientY: p.y, relatedTarget: related ? document.body : null })
+        );
+      },
+      { type, p, related }
+    );
+  const places = async () =>
+    (await items(page))
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map(i => `${i.id}:${i.x},${i.y}`)
+      .join(' ');
+  const preview = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('gridster-preview')!;
+      const r = el.getBoundingClientRect();
+      return { shown: getComputedStyle(el).display !== 'none', left: r.left, top: r.top };
+    });
+  const before = await places();
+
+  // in over a free cell, then onto item 1
+  await send('dragover', at(4, 0));
+  await page.waitForTimeout(100);
+  check('nothing moves over a free cell', (await places()) === before, await places());
+  await send('dragover', at(1, 0));
+  await page.waitForTimeout(200);
+  let now = await places();
+  check('the item under the new one is pushed away', !now.includes('1:0,0') && !overlaps(await items(page)).length, now);
+  let p = await preview();
+  const cell = at(1, 0);
+  check('the preview shows the cell of the new item', p.shown && Math.abs(p.left - (cell.x - 30)) < 12 && Math.abs(p.top - (cell.y - 30)) < 12, {
+    p,
+    cell
+  });
+
+  // out of the grid
+  await send('dragleave', { x: g.rect.left - 50, y: g.rect.top - 50 }, true);
+  await page.waitForTimeout(200);
+  check('the items go back when the new item leaves', (await places()) === before, await places());
+  p = await preview();
+  check('and the preview goes', !p.shown, p);
+  check('no drag is left in progress', !(await page.evaluate(() => ng.getComponent(document.querySelector('gridster')!).dragInProgress)), '');
+
+  // back in, and the drag is cancelled
+  await send('dragover', at(1, 0));
+  await page.waitForTimeout(100);
+  await send('dragend', at(1, 0));
+  await page.waitForTimeout(200);
+  check('the items go back when the drag is cancelled', (await places()) === before, await places());
+
+  // back in, and dropped
+  await send('dragover', at(4, 0));
+  await send('dragover', at(1, 0));
+  await page.waitForTimeout(100);
+  await send('drop', at(1, 0));
+  await page.waitForTimeout(300);
+  const calls = await page.evaluate(() => window.__calls);
+  const drop = calls.find(c => c.name === 'emptyCellDropCallback');
+  check(
+    'the drop gives the place of the new item',
+    !!drop && drop.item.x === 1 && drop.item.y === 0 && drop.item.cols === 1 && drop.item.rows === 1,
+    calls
+  );
+  now = await places();
+  const after = await items(page);
+  check('the pushed items stay where they were pushed', !now.includes('1:0,0') && !overlaps(after).length, now);
+  check('and keep off the cell of the new item', !after.some(i => i.x <= 1 && i.x + i.cols > 1 && i.y === 0), now);
+  check(
+    'no drag is left in progress after the drop',
+    !(await page.evaluate(() => ng.getComponent(document.querySelector('gridster')!).dragInProgress)),
+    ''
+  );
+
+  // an item that cannot be pushed: no place over it
+  await setup(page, options, [{ id: 1, x: 0, y: 0, cols: 2, rows: 1, dragEnabled: false }]);
+  await page.evaluate(() => (window.__calls = []));
+  await send('dragover', at(0, 0));
+  await page.waitForTimeout(100);
+  check('no preview over an item that cannot be pushed', !(await preview()).shown, await preview());
+  await send('drop', at(0, 0));
+  await page.waitForTimeout(200);
+  check('and no drop there', !(await page.evaluate(() => window.__calls)).length, await page.evaluate(() => window.__calls));
 });

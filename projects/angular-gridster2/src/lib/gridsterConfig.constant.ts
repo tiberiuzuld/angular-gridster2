@@ -69,6 +69,7 @@ export const GridsterConfigService: GridsterConfig = {
   enableEmptyCellDrop: false, // enable empty cell drop events
   enableEmptyCellDrag: false, // enable empty cell drag events
   enableOccupiedCellDrop: false, // enable occupied cell drop events
+  pushItemsOnDrop: false, // with enableEmptyCellDrop and pushItems: the items move out of the way of a new item dragged over the grid
   emptyCellClickCallback: undefined, // empty cell click callback
   emptyCellContextMenuCallback: undefined, // empty cell context menu (right click) callback
   emptyCellDropCallback: undefined, // empty cell drag drop callback. HTML5 Drag & Drop

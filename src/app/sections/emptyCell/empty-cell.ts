@@ -36,6 +36,7 @@ export class EmptyCell {
     enableEmptyCellDrop: false,
     enableEmptyCellDrag: false,
     enableOccupiedCellDrop: false,
+    pushItemsOnDrop: false,
     emptyCellClickCallback: (event, item) => this.emptyCellClick(event, item),
     emptyCellContextMenuCallback: (event, item) => this.emptyCellClick(event, item),
     emptyCellDropCallback: (event, item) => this.emptyCellClick(event, item),
