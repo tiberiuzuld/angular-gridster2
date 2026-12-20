@@ -730,3 +730,62 @@ test('#763: the items of the focused layer are above the others, where a press r
     after.map(i => [i.id, i.x])
   );
 });
+
+test('#689: an item dragged onto several items changes places with all of them', async ({ page }) => {
+  await setup(page, fixedGrid({ swap: true, pushItems: false, draggable: { enabled: true, delayStart: 0, ignoreContent: false } }), [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 1 },
+    { id: 2, x: 0, y: 1, cols: 1, rows: 1 },
+    { id: 3, x: 1, y: 1, cols: 1, rows: 1 },
+    { id: 4, x: 3, y: 0, cols: 1, rows: 1 }
+  ]);
+  const places = async () =>
+    (await items(page))
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map(i => `${i.id}:${i.x},${i.y}`)
+      .join(' ');
+  const g = await grid(page);
+  const p = await press(page, 1);
+  await page.mouse.move(p.x, p.y + g.curRowHeight, { steps: 10 });
+  await page.waitForTimeout(100);
+  check('during the drag both items are where the dragged one was, in their order', (await places()) === '1:0,1 2:0,0 3:1,0 4:3,0', await places());
+  await page.mouse.up();
+  await settled(page);
+  check('and the drop keeps it', (await places()) === '1:0,1 2:0,0 3:1,0 4:3,0', await places());
+  check('with no overlap', !overlaps(await items(page)).length, overlaps(await items(page)));
+
+  // and back: one of the two is dragged up, onto the wide item, which cannot go where a narrow one was
+  const q = await press(page, 1);
+  await page.mouse.move(q.x, q.y - g.curRowHeight, { steps: 10 });
+  await page.mouse.up();
+  await settled(page);
+  check('the wide item dragged back gives both their places back', (await places()) === '1:0,0 2:0,1 3:1,1 4:3,0', await places());
+});
+
+test('#387: with dragGrowThreshold the grid adds a row before the dragged item takes cells in it', async ({ page }) => {
+  const options = (dragGrowThreshold: number) =>
+    fixedGrid({ minRows: 2, maxRows: 6, dragGrowThreshold, draggable: { enabled: true, delayStart: 0, ignoreContent: false } });
+  const last = [{ id: 1, x: 0, y: 1, cols: 1, rows: 1 }];
+
+  await setup(page, options(0.5), last);
+  let p = await press(page, 1);
+  await page.mouse.move(p.x, p.y + 30, { steps: 5 });
+  await page.waitForTimeout(100);
+  check('by default a third of a cell past the last row adds no row', (await grid(page)).rows === 2, (await grid(page)).rows);
+  await page.mouse.up();
+
+  await setup(page, options(0), last);
+  p = await press(page, 1);
+  await page.mouse.move(p.x, p.y + 30, { steps: 5 });
+  await page.waitForTimeout(100);
+  const during = await grid(page);
+  check('with 0 the row is there as soon as the item is past the last one', during.rows === 3, during.rows);
+  check('the item has the cells it had', (await item(page, 1)).y === 1, await item(page, 1));
+  await page.mouse.up();
+  await settled(page);
+  check(
+    'dropped there, the item stays in its row and the added row is gone',
+    (await item(page, 1)).y === 1 && (await grid(page)).rows === 2,
+    await grid(page)
+  );
+});

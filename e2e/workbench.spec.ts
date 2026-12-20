@@ -25,7 +25,10 @@ async function open(page: Page, query = ''): Promise<void> {
 const inGrid = (page: Page, path: string) =>
   page.evaluate(path => {
     const options = ng.getComponent(document.querySelector('gridster')!).$options();
-    return path.split('.').reduce((at: any, key: string) => at?.[key], options) ?? null;
+    return (
+      path.split('.').reduce((at: Record<string, unknown> | undefined, key: string) => at?.[key] as Record<string, unknown> | undefined, options) ??
+      null
+    );
   }, path);
 
 test('the inspector has every option of the config, and the callbacks list the rest', async ({ page }) => {
@@ -55,7 +58,7 @@ test('the inspector has every option of the config, and the callbacks list the r
   const unset = ['draggable.axis', 'keyboardAnnouncement'];
   const unknown = [...shown, ...result.callbacks].filter(path => !result.leaves.includes(path) && !unset.includes(path));
   check('and the page has no option the grid does not have', !unknown.length, unknown);
-  check('with all of them there', shown.length === 96 && result.callbacks.length === 22, [shown.length, result.callbacks.length]);
+  check('with all of them there', shown.length === 97 && result.callbacks.length === 22, [shown.length, result.callbacks.length]);
 });
 
 // in parts that run side by side: each one sets every fourth option
@@ -87,7 +90,11 @@ for (let part = 0; part < PARTS; part++) {
         await control.click();
       } else if (kind === 'number') {
         const step = Number(await control.getAttribute('step')) || 1;
-        expected = Math.round(((before as number | null) ?? 1) * 10 + step * 10) / 10;
+        const max = await control.getAttribute('max');
+        const from = (before as number | null) ?? 1;
+        // a step up, or down from a value that is at the most the option can have
+        const up = Math.round(from * 10 + step * 10) / 10;
+        expected = max !== null && up > Number(max) ? Math.round(from * 10 - step * 10) / 10 : up;
         await control.fill(String(expected));
         await control.blur();
       } else if (kind === 'text') {
@@ -117,7 +124,7 @@ for (let part = 0; part < PARTS; part++) {
         failed.push({ path, reset: back, before });
       }
     }
-    check(`all ${paths.length} of the ${all.length} options work`, !failed.length && all.length === 96 && paths.length > 20, failed.slice(0, 12));
+    check(`all ${paths.length} of the ${all.length} options work`, !failed.length && all.length === 97 && paths.length > 20, failed.slice(0, 12));
     check('with no error on the page', !errors.length, errors.slice(0, 5));
   });
 }

@@ -111,6 +111,13 @@ export type GridsterConfig = {
   minItemArea?: number;
   maxItemArea?: number;
   addEmptyRowsCount?: number;
+  /**
+   * How far past the last row or column a dragged item has to be for the grid to add one, as a part of a cell,
+   * from 0 to 0.5. With 0.5 the grid grows as the item takes cells there, which is with half a cell past the
+   * end. With less it grows sooner, before the item takes cells there: with 0 as soon as the item is past the
+   * end. Where the item is placed does not change. For a grid that can grow: up to maxRows and maxCols.
+   */
+  dragGrowThreshold?: number;
   rowHeightRatio?: number;
   margin?: number;
   outerMargin?: boolean;

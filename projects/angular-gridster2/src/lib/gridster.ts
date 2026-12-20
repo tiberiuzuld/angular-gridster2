@@ -144,6 +144,8 @@ export class Gridster implements OnInit, OnDestroy {
   private domOrderObserver: MutationObserver | null = null;
   /** what a screen reader reads as an item is moved with the keyboard, see GridsterDraggable.announce() */
   readonly announcement = signal('');
+  /** how far the far edges of the dragged item reach, in cells and parts of one, see dragGrowThreshold */
+  dragReach: { x: number; y: number } | null = null;
   private dragStartRows = 0;
   private dragStartColumns = 0;
   /** a size check arrived while an item was dragged or resized */
@@ -509,6 +511,13 @@ export class Gridster implements OnInit, OnDestroy {
         rows = Math.max(rows, $item.y + $item.rows);
         columns = Math.max(columns, $item.x + $item.cols);
       }
+    }
+    const reach = this.dragReach;
+    if (reach && this.dragInProgress && $options.dragGrowThreshold < 0.5) {
+      // sooner than the item takes cells there, see dragGrowThreshold; a hundredth of a cell is no overlap
+      const part = Math.max($options.dragGrowThreshold, 0) + 0.01;
+      rows = Math.max(rows, Math.min(Math.ceil(reach.y - part), $options.maxRows));
+      columns = Math.max(columns, Math.min(Math.ceil(reach.x - part), $options.maxCols));
     }
     rows += $options.addEmptyRowsCount;
     const gutter = this.scrollbarGutter;

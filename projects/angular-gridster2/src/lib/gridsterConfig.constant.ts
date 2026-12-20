@@ -37,6 +37,7 @@ export const GridsterConfigService: GridsterConfig = {
   minItemArea: 1, // min item area: cols * rows
   maxItemArea: 2500, // max item area: cols * rows
   addEmptyRowsCount: 0, // add a number of extra empty rows at the end
+  dragGrowThreshold: 0.5, // the part of a cell, 0 to 0.5, a dragged item is past the last row or column for the grid to add one
   rowHeightRatio: 1, // row height ratio from column width
   margin: 10, // margin between grid items
   outerMargin: true, // if margins will apply to the sides of the container
@@ -124,7 +125,7 @@ export const GridsterConfigService: GridsterConfig = {
     multiple: true, // Ctrl or Cmd adds an item or takes it out, Shift selects up to the item
     change: undefined // callback when the selection changes. Arguments: selected items, grid
   },
-  swap: true, // allow items to switch position if drop on top of another
+  swap: true, // allow items to switch position if drop on top of another; on several items, with all of them when they fit where it was
   swapWhileDragging: false, // allow items to switch position while dragging
   pushItems: false, // push items when resizing and dragging
   disablePushOnDrag: false, // disable push on drag

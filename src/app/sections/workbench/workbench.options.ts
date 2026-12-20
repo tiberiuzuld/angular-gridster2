@@ -100,7 +100,16 @@ export const groups: Group[] = [
       { path: 'maxRows', label: 'Max rows', help: 'Maximum amount of rows in the grid', kind: 'number', min: 0 },
       { path: 'defaultItemCols', label: 'Default item cols', help: 'Default width of an item in columns', kind: 'number', min: 0 },
       { path: 'defaultItemRows', label: 'Default item rows', help: 'Default height of an item in rows', kind: 'number', min: 0 },
-      { path: 'addEmptyRowsCount', label: 'Add empty rows count', help: 'Add a number of extra empty rows at the end', kind: 'number', min: 0 }
+      { path: 'addEmptyRowsCount', label: 'Add empty rows count', help: 'Add a number of extra empty rows at the end', kind: 'number', min: 0 },
+      {
+        path: 'dragGrowThreshold',
+        label: 'Drag grow threshold',
+        help: 'How far past the last row or column a dragged item has to be for the grid to add one, as a part of a cell, from 0 to 0.5. With 0.5 the grid grows as the item takes cells there. With less it grows sooner: with 0 as soon as the item is past the end. Where the item is placed does not change',
+        kind: 'number',
+        min: 0,
+        max: 0.5,
+        step: 0.1
+      }
     ]
   },
   {
@@ -321,7 +330,12 @@ export const groups: Group[] = [
   {
     name: 'Swap',
     options: [
-      { path: 'swap', label: 'Swap', help: 'Allow items to switch position if drop on top of another', kind: 'switch' },
+      {
+        path: 'swap',
+        label: 'Swap',
+        help: 'Allow items to switch position if drop on top of another. An item dropped on several items changes places with all of them, when they fit where it was',
+        kind: 'switch'
+      },
       { path: 'swapWhileDragging', label: 'Swap while dragging', help: 'Swap items while dragging and save new position', kind: 'switch' }
     ]
   },

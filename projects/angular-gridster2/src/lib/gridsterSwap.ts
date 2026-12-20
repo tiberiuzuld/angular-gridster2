@@ -2,7 +2,8 @@ import { Gridster } from './gridster';
 import { GridsterItem } from './gridsterItem';
 
 export class GridsterSwap {
-  private swapedItem: GridsterItem | undefined;
+  /** the items that changed places with the dragged one: one, or all those it was moved onto */
+  private swapedItems: GridsterItem[] = [];
   private gridster: Gridster;
 
   constructor(private gridsterItem: GridsterItem) {
@@ -10,61 +11,107 @@ export class GridsterSwap {
   }
 
   destroy(): void {
-    this.gridster = this.gridsterItem = this.swapedItem = null!;
+    this.gridster = this.gridsterItem = null!;
+    this.swapedItems = [];
   }
 
   swapItems(): void {
     if (this.gridster.$options().swap) {
       this.checkSwapBack();
-      if (!this.swapedItem) {
+      if (!this.swapedItems.length) {
         this.checkSwap(this.gridsterItem);
       }
     }
   }
 
   checkSwapBack(): void {
-    if (this.swapedItem) {
-      const $item = this.swapedItem.$item();
-      const item = this.swapedItem.item();
-      const x: number = $item.x;
-      const y: number = $item.y;
-      $item.x = item.x || 0;
-      $item.y = item.y || 0;
-      // A later push may now occupy the dragged item's original cells.
-      if (
-        this.gridster.checkCollision($item) ||
-        this.gridster.findItemsWithItem(this.gridsterItem.item()).some(other => other !== this.gridsterItem)
-      ) {
-        $item.x = x;
-        $item.y = y;
-      } else {
-        // the dragged item stays where the pointer put it: it was moved back to its start, and a drop right
-        // after passing over an item put it there instead of on the free cell under the pointer
-        this.swapedItem.setSize();
-        this.swapedItem = undefined;
-      }
+    if (!this.swapedItems.length) {
+      return;
+    }
+    const places = this.swapedItems.map(swaped => ({ x: swaped.$item().x, y: swaped.$item().y }));
+    for (const swaped of this.swapedItems) {
+      swaped.$item().x = swaped.item().x || 0;
+      swaped.$item().y = swaped.item().y || 0;
+    }
+    // A later push may now occupy the dragged item's original cells.
+    if (
+      this.swapedItems.some(swaped => this.gridster.checkCollision(swaped.$item())) ||
+      this.gridster.findItemsWithItem(this.gridsterItem.item()).some(other => other !== this.gridsterItem)
+    ) {
+      this.swapedItems.forEach((swaped, index) => {
+        swaped.$item().x = places[index].x;
+        swaped.$item().y = places[index].y;
+      });
+    } else {
+      // the dragged item stays where the pointer put it: it was moved back to its start, and a drop right
+      // after passing over an item put it there instead of on the free cell under the pointer
+      this.swapedItems.forEach(swaped => swaped.setSize());
+      this.swapedItems = [];
     }
   }
 
   restoreSwapItem(): void {
-    if (this.swapedItem) {
-      const $item = this.swapedItem.$item();
-      const item = this.swapedItem.item();
-      $item.x = item.x || 0;
-      $item.y = item.y || 0;
-      this.swapedItem.setSize();
-      this.swapedItem = undefined;
+    for (const swaped of this.swapedItems) {
+      swaped.$item().x = swaped.item().x || 0;
+      swaped.$item().y = swaped.item().y || 0;
+      swaped.setSize();
     }
+    this.swapedItems = [];
   }
 
   setSwapItem(): void {
-    if (this.swapedItem) {
-      this.swapedItem.checkItemChanges(this.swapedItem.$item(), this.swapedItem.item());
-      this.swapedItem = undefined;
+    for (const swaped of this.swapedItems) {
+      swaped.checkItemChanges(swaped.$item(), swaped.item());
     }
+    this.swapedItems = [];
   }
 
   checkSwap(pushedBy: GridsterItem): void {
+    if (!this.swapOne(pushedBy)) {
+      this.swapSeveral(pushedBy);
+    }
+  }
+
+  /**
+   * The dragged item is on more than one item: they all take the cells it left, each moved by as many cells
+   * as the dragged item, the other way, so they keep their arrangement (#689). Only when all of them fit there.
+   */
+  private swapSeveral(pushedBy: GridsterItem): boolean {
+    const $item = pushedBy.$item();
+    const item = pushedBy.item();
+    const x = (item.x || 0) - $item.x;
+    const y = (item.y || 0) - $item.y;
+    const others = this.gridster.findItemsWithItem($item).filter(other => other !== this.gridster.guest);
+    // each where it is saved: a pushed item can still move back along its path before the drop
+    if (
+      (!x && !y) ||
+      others.length < 2 ||
+      others.some(other => !other.canBeDragged() || other.$item().x !== other.item().x || other.$item().y !== other.item().y)
+    ) {
+      return false;
+    }
+    for (const other of others) {
+      other.$item().x += x;
+      other.$item().y += y;
+    }
+    if (this.gridster.checkCollision($item) || others.some(other => this.gridster.checkCollision(other.$item()))) {
+      for (const other of others) {
+        other.$item().x -= x;
+        other.$item().y -= y;
+      }
+      return false;
+    }
+    others.forEach(other => other.setSize());
+    this.swapedItems = others;
+    if (this.gridster.$options().swapWhileDragging) {
+      this.gridsterItem.checkItemChanges(this.gridsterItem.$item(), this.gridsterItem.item());
+      this.setSwapItem();
+    }
+    return true;
+  }
+
+  /** @returns whether the dragged item changed places with the one item it is on */
+  private swapOne(pushedBy: GridsterItem): boolean {
     const $item = pushedBy.$item();
     const item = pushedBy.item();
     let gridsterItemCollision;
@@ -78,7 +125,7 @@ export class GridsterSwap {
       const collide$item = gridsterItemCollide.$item();
       // A pushed item can still move back along its path before drop.
       if (collide$item.x !== gridsterItemCollide.item().x || collide$item.y !== gridsterItemCollide.item().y) {
-        return;
+        return false;
       }
       const copyX = $item.x;
       const copyCollisionX = collide$item.x;
@@ -102,22 +149,24 @@ export class GridsterSwap {
         // items of different sizes rarely fit that way: the item it lands on takes the dragged item's place,
         // and the dragged item stays where it is, as soon as both fit (#882)
         if (!differentSize || !coversOrigin) {
-          return;
+          return false;
         }
         collide$item.x = item.x;
         collide$item.y = item.y;
         if (this.gridster.checkCollision(collide$item) || this.gridster.checkCollision($item)) {
           collide$item.x = copyCollisionX;
           collide$item.y = copyCollisionY;
-          return;
+          return false;
         }
       }
       gridsterItemCollide.setSize();
-      this.swapedItem = gridsterItemCollide;
+      this.swapedItems = [gridsterItemCollide];
       if (this.gridster.$options().swapWhileDragging) {
         this.gridsterItem.checkItemChanges(this.gridsterItem.$item(), this.gridsterItem.item());
         this.setSwapItem();
       }
+      return true;
     }
+    return false;
   }
 }

@@ -362,6 +362,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     if (!out.active) {
       cancelScroll();
       // the grid as it was: the item is not in it
+      this.gridster.dragReach = null;
       this.cancelDrag(true);
       this.path = [{ x: this.gridsterItem.$item().x, y: this.gridsterItem.$item().y }];
       this.gridster.movingItem = null;
@@ -537,6 +538,7 @@ export class GridsterDraggable implements KeyboardInteraction {
       this.setTransition = false;
     }
     this.gridsterItem.isMoving.set(false);
+    this.gridster.dragReach = null;
     this.gridster.dragInProgress = false;
     this.gridster.updateGrid();
     this.path = [];
@@ -682,6 +684,7 @@ export class GridsterDraggable implements KeyboardInteraction {
       $item.y = this.positionYBackup;
     }
     this.gridster.gridRenderer.setCellPosition(this.gridsterItem.renderer, this.gridsterItem.el, this.left, this.top);
+    this.gridster.dragReach = { x: this.left / this.gridster.curColWidth + $item.cols, y: this.top / this.gridster.curRowHeight + $item.rows };
     const steps = this.path.length;
 
     if (this.gridster.$options().draggable.insertLine) {

@@ -586,3 +586,49 @@ describe('a drag with draggable.insertLine', () => {
     ]);
   });
 });
+
+describe('dragGrowThreshold (#387)', () => {
+  /** drags the one item of a grid of two rows, which is in the last of them, down by a part of a cell */
+  function dragDown(pixels: number, options: GridsterConfig): { rows: number; y: number; saved: number } {
+    const [item] = setup([{ x: 0, y: 1, cols: 1, rows: 1 }], { minRows: 2, maxRows: 5, ...options });
+    const from = { clientX: item.left + 10, clientY: item.top + 10 };
+    item.el.dispatchEvent(new MouseEvent('mousedown', from));
+    document.dispatchEvent(new MouseEvent('mousemove', from));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: from.clientX, clientY: from.clientY + pixels }));
+    const during = { rows: grid.rows, y: item.$item().y };
+    document.dispatchEvent(new MouseEvent('mouseup'));
+    return { ...during, saved: item.item().y };
+  }
+
+  it('adds a row as the item takes cells in it, by default', () => {
+    expect(dragDown(40, {})).toEqual({ rows: 2, y: 1, saved: 1 });
+    expect(dragDown(60, {})).toEqual({ rows: 3, y: 2, saved: 2 });
+  });
+
+  it('adds the row as soon as the item is past the last one with 0, and places the item as before', () => {
+    expect(dragDown(10, { dragGrowThreshold: 0 })).toEqual({ rows: 3, y: 1, saved: 1 });
+    expect(dragDown(60, { dragGrowThreshold: 0 })).toEqual({ rows: 3, y: 2, saved: 2 });
+  });
+
+  it('adds the row once the item is past the last one by the part of a cell given', () => {
+    expect(dragDown(20, { dragGrowThreshold: 0.25 }).rows).toBe(2);
+    expect(dragDown(30, { dragGrowThreshold: 0.25 }).rows).toBe(3);
+  });
+
+  it('adds no row past maxRows, and none for an item that is not past the end', () => {
+    expect(dragDown(30, { dragGrowThreshold: 0, maxRows: 2 }).rows).toBe(2);
+    expect(dragDown(-30, { dragGrowThreshold: 0 }).rows).toBe(2);
+  });
+
+  it('adds a column the same way', () => {
+    const [item] = setup([{ x: 1, y: 0, cols: 1, rows: 1 }], { minCols: 2, maxCols: 5, dragGrowThreshold: 0 });
+    const from = { clientX: item.left + 10, clientY: item.top + 10 };
+    item.el.dispatchEvent(new MouseEvent('mousedown', from));
+    document.dispatchEvent(new MouseEvent('mousemove', from));
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: from.clientX + 10, clientY: from.clientY }));
+    expect(grid.columns).toBe(3);
+    expect(item.$item().x).toBe(1);
+    document.dispatchEvent(new MouseEvent('mouseup'));
+    expect(grid.columns).toBe(2);
+  });
+});
