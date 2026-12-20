@@ -1,5 +1,5 @@
 import { test } from '@playwright/test';
-import { check, fixedGrid, grid, item, items, overlaps, press, Rect, setup, settled } from './helpers';
+import { check, fixedGrid, grid, item, items, overlaps, press, Rect, setup, settled, announced } from './helpers';
 
 test('basic drag, and a second drag in the opposite direction (#997 resets the last pointer position)', async ({ page }) => {
   await setup(page, fixedGrid(), [
@@ -349,10 +349,10 @@ test('#886: an item is grabbed, moved, dropped and put back with the keyboard, a
   const el = page.locator('gridster-item').first();
   check('the item can be reached with Tab', (await el.getAttribute('tabindex')) === '0', await el.getAttribute('tabindex'));
   await el.focus();
-  const announcer = page.locator('.gridster-announcer');
   await page.keyboard.press('Space');
   check('Space grabs it', (await item(page, 1)).moving && (await grid(page)).dragInProgress);
-  check('the grab is announced', (await announcer.textContent())!.startsWith('Grabbed at column 1, row 1'), await announcer.textContent());
+  const grabbed = await announced(page, text => text.startsWith('Grabbed'));
+  check('the grab is announced', grabbed.startsWith('Grabbed at column 1, row 1'), grabbed);
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowDown');
   let it = await item(page, 1);
@@ -364,7 +364,8 @@ test('#886: an item is grabbed, moved, dropped and put back with the keyboard, a
   await page.waitForTimeout(300);
   it = await item(page, 1);
   check('Enter drops it', !it.moving && !(await grid(page)).dragInProgress && it.x === 1 && it.y === 1, it);
-  check('the drop is announced', (await announcer.textContent())!.trim() === 'Dropped at column 2, row 2.', await announcer.textContent());
+  const dropped = await announced(page, text => text.startsWith('Dropped'));
+  check('the drop is announced', dropped === 'Dropped at column 2, row 2.', dropped);
   check('the item keeps the focus', await el.evaluate(e => e === document.activeElement));
 
   await page.keyboard.press('Enter');

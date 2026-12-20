@@ -51,6 +51,18 @@ export function check(name: string, ok: unknown, detail?: unknown): void {
 }
 
 /**
+ * What the grid tells a screen reader, once it is the wanted text. The page writes it with its next drawing, which
+ * comes after the key that caused it: a read at once can still get the text from before.
+ */
+export async function announced(page: Page, wanted: (text: string) => boolean): Promise<string> {
+  const read = async () => ((await page.locator('.gridster-announcer').first().textContent()) ?? '').trim();
+  for (let i = 0; i < 40 && !wanted(await read()); i++) {
+    await page.waitForTimeout(50);
+  }
+  return read();
+}
+
+/**
  * Waits for the grid to be laid out and at rest: the page has drawn, and the items have ended the transitions that
  * move them to their places. In place of a fixed wait, which is as long as the slowest case needs.
  */

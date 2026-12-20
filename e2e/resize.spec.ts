@@ -1,5 +1,5 @@
 import { test } from '@playwright/test';
-import { check, fixedGrid, grid, item, items, overlaps, setup } from './helpers';
+import { check, fixedGrid, grid, item, items, overlaps, setup, announced } from './helpers';
 
 test('resize from the south-east handle (#994, push resize rows fix)', async ({ page }) => {
   await setup(page, fixedGrid({ pushResizeItems: true }), [
@@ -117,10 +117,10 @@ test('#886: an item is resized and put back with the keyboard, and a screen read
   const el = page.locator('gridster-item').first();
   check('the item can be reached with Tab', (await el.getAttribute('tabindex')) === '0', await el.getAttribute('tabindex'));
   await el.focus();
-  const announcer = page.locator('.gridster-announcer');
   await page.keyboard.press('Shift+Space');
   check('Shift and Space start a resize', (await grid(page)).dragInProgress && (await el.getAttribute('class'))!.includes('gridster-item-resizing'));
-  check('the start is announced', (await announcer.textContent())!.startsWith('Resizing, 1 column by 1 row'), await announcer.textContent());
+  const started = await announced(page, text => text.startsWith('Resizing'));
+  check('the start is announced', started.startsWith('Resizing, 1 column by 1 row'), started);
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowDown');
   let it = await item(page, 1);
@@ -131,7 +131,8 @@ test('#886: an item is resized and put back with the keyboard, and a screen read
   await page.waitForTimeout(300);
   it = await item(page, 1);
   check('Enter keeps the size', !(await grid(page)).dragInProgress && it.cols === 2 && it.rows === 2, it);
-  check('the end is announced', (await announcer.textContent())!.trim() === 'Resized to 2 columns by 2 rows.', await announcer.textContent());
+  const ended = await announced(page, text => text.startsWith('Resized'));
+  check('the end is announced', ended === 'Resized to 2 columns by 2 rows.', ended);
 
   await page.keyboard.press('Shift+Enter');
   await page.keyboard.press('ArrowRight');
