@@ -342,3 +342,69 @@ test('#245: a grid takes only the items its acceptItems function says yes to', a
   const moved = after.second.find(i => i.id === 3);
   check('and moves to the second list, inside the grid', !!moved && moved.x === 3 && moved.y === 2, after.second);
 });
+
+test('#710: an item dropped on another grid takes the others of its group with it, and they follow it again after it comes back', async ({
+  page
+}) => {
+  await open(page);
+  await page.evaluate(() => {
+    const host = ng.getOwningComponent(document.querySelector('gridster'));
+    host.first.set([
+      { cols: 1, rows: 1, y: 0, x: 0, id: 1, group: 'a' },
+      { cols: 1, rows: 1, y: 1, x: 1, id: 2, group: 'a' },
+      { cols: 1, rows: 1, y: 3, x: 3, id: 3 }
+    ]);
+    host.second.set([{ cols: 1, rows: 1, y: 3, x: 3, id: 5 }]);
+  });
+  await page.waitForTimeout(700);
+  const places = async () => {
+    const all = await lists(page);
+    const text = (list: Place[]) =>
+      list
+        .slice()
+        .sort((a, b) => a.id - b.id)
+        .map(i => `${i.id}:${i.x},${i.y}`)
+        .join(' ');
+    return `${text(all.first)} / ${text(all.second)}`;
+  };
+
+  // out over the other grid, and back into its own, a column further
+  const away = await cell(page, 1, 1, 1);
+  await dragTo(page, 1, away);
+  const waiting = (await itemEl(page, 2))!;
+  const home = await cell(page, 0, 1, 1);
+  check(
+    'while the item is outside, the other of its group waits at its place',
+    Math.abs(waiting.rect.left - home.x) < 2 && Math.abs(waiting.rect.top - home.y) < 2,
+    {
+      rect: waiting.rect,
+      home
+    }
+  );
+  const back = await cell(page, 0, 1, 0);
+  await page.mouse.move(back.x + GRAB, back.y + GRAB, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  check('back in its grid the group follows it again', (await places()) === '1:1,0 2:2,1 3:3,3 / 5:3,3', await places());
+
+  // dropped on the other grid: both go, as far from each other as they were
+  await dragTo(page, 1, await cell(page, 1, 0, 2));
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  check('a drop on the other grid moves the group there', (await places()) === '3:3,3 / 1:0,2 2:1,3 5:3,3', await places());
+  check('both items are in the other grid', (await itemEl(page, 1))!.grid === 1 && (await itemEl(page, 2))!.grid === 1);
+
+  // where the other of the group would be outside the grid, it gets the first free cells
+  await dragTo(page, 2, await cell(page, 0, 0, 0));
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const end = await lists(page);
+  const one = end.first.find(i => i.id === 1);
+  check(
+    'the dragged item is where it was dropped',
+    end.first.some(i => i.id === 2 && i.x === 0 && i.y === 0),
+    end.first
+  );
+  check('the other one, with no room at its distance, is on the first free cells', !!one && one.x === 1 && one.y === 0, end.first);
+  check('and no item is left behind', end.second.length === 1, end.second);
+});

@@ -2,7 +2,7 @@ import { ChangeDetectorRef, NgZone } from '@angular/core';
 
 import { Gridster } from './gridster';
 import { DirTypes } from './gridsterConfig';
-import { DragOutDrop, GridsterDragOut, moveToGrid } from './gridsterDragOut';
+import { DragOutDrop, GridsterDragOut, moveToGrid, roomIn } from './gridsterDragOut';
 import { GridsterItem } from './gridsterItem';
 import type { GridsterItemConfig } from './gridsterItemConfig';
 import type { KeyboardInteraction } from './gridsterKeyboard';
@@ -379,6 +379,12 @@ export class GridsterDraggable implements KeyboardInteraction {
     const item = this.gridsterItem.item();
     const itemComponent = this.gridsterItem;
     const from = this.gridster;
+    // the others of its group, by how far each is from it
+    const others = this.followers.map(follower => ({
+      item: follower.item.item(),
+      x: follower.x - this.startCell.x,
+      y: follower.y - this.startCell.y
+    }));
     // its grid stays as it was: the app moves the item
     this.cancelDrag();
     const { target, place } = dropped;
@@ -387,6 +393,16 @@ export class GridsterDraggable implements KeyboardInteraction {
       // the grids move the item when they know their lists, and the app when they do not
       moveToGrid(item, place, from, target);
       target.options().itemDropCallback?.(item, place, from, target);
+      // the others of the group go with it, each as far from it as it was, or to the first free cells
+      const taken: GridsterItemConfig[] = [{ ...item, ...place }];
+      for (const other of others) {
+        const room = roomIn(target, { ...other.item, x: place.x + other.x, y: place.y + other.y }, taken);
+        if (room) {
+          taken.push({ ...other.item, ...room });
+          moveToGrid(other.item, room, from, target);
+          target.options().itemDropCallback?.(other.item, room, from, target);
+        }
+      }
       return;
     }
     dropped.undo();
@@ -489,10 +505,12 @@ export class GridsterDraggable implements KeyboardInteraction {
   }
 
   /** the end of the drag for the others of the group: at the cells they have, or back where they were */
-  private endGroup(keep: boolean): void {
+  private endGroup(keep: boolean, goesOn = false): void {
     for (const follower of this.followers) {
       const item = follower.item;
-      item.renderer.removeClass(item.el, 'gridster-item-moving');
+      if (!goesOn) {
+        item.renderer.removeClass(item.el, 'gridster-item-moving');
+      }
       if (!keep) {
         item.$item().x = follower.x;
         item.$item().y = follower.y;
@@ -502,7 +520,9 @@ export class GridsterDraggable implements KeyboardInteraction {
         item.checkItemChanges(item.$item(), item.item());
       }
     }
-    this.followers = [];
+    if (!goesOn) {
+      this.followers = [];
+    }
   }
 
   private stopMoving(): void {
@@ -582,7 +602,8 @@ export class GridsterDraggable implements KeyboardInteraction {
     this.positionX = this.positionXBackup = this.gridsterItem.$item().x;
     this.positionY = this.positionYBackup = this.gridsterItem.$item().y;
     this.gridsterItem.setSize();
-    this.endGroup(false);
+    // while the item is outside its grid the others of its group wait at their places
+    this.endGroup(false, goesOn);
     if (this.push) {
       this.push.restoreItems();
     }

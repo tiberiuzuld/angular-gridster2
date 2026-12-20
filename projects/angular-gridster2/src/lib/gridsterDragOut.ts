@@ -57,6 +57,29 @@ export function moveToGrid(item: GridsterItemConfig, place: GridsterItemPlace, f
   return true;
 }
 
+/**
+ * A place in a grid for an item that comes with another one dropped on it: the place asked, or the first free
+ * cells of the grid when the item cannot be there
+ * @param taken the items that came before it, which the grid does not have yet
+ */
+export function roomIn(grid: Gridster, wanted: GridsterItemConfig, taken: GridsterItemConfig[]): GridsterItemPlace | null {
+  const free = (place: GridsterItemConfig): boolean =>
+    !grid.checkGridCollision(place) &&
+    !grid.grid.some(other => grid.checkCollisionTwoItems(other.$item(), place)) &&
+    !taken.some(other => grid.checkCollisionTwoItems(other, place));
+  if (free(wanted)) {
+    return { x: wanted.x, y: wanted.y, cols: wanted.cols, rows: wanted.rows };
+  }
+  for (let y = 0; y < grid.rows; y++) {
+    for (let x = 0; x < grid.columns; x++) {
+      if (free({ ...wanted, x, y })) {
+        return { x, y, cols: wanted.cols, rows: wanted.rows };
+      }
+    }
+  }
+  return null;
+}
+
 /** every grid by its element: the grids an item can be dragged onto, see Draggable.dragOut */
 const grids = new WeakMap<Element, Gridster>();
 

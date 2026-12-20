@@ -113,7 +113,8 @@ An item overrides some of them for itself: `dragEnabled`, `resizeEnabled`, `push
 `minItemCols`, `maxItemCols`, `minItemRows`, `maxItemRows`, `minItemArea`, `maxItemArea`, `itemAspectRatio`,
 `resizableHandles`, `layerIndex`.
 
-Items with the same `group` move together when one of them is dragged.
+Items with the same `group` move together when one of them is dragged, also onto another grid. With layers,
+those of a group that are one above the other are resized together.
 
 ## API
 

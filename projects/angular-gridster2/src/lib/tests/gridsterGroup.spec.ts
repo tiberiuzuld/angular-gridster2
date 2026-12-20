@@ -30,6 +30,7 @@ class LayersGrid {
     pushItems: true,
     swap: false,
     draggable: { enabled: true, keyboard: true },
+    resizable: { enabled: true, keyboard: true },
     itemChangeCallback: item => this.changed.push(item['id'])
   });
   items = signal<GridsterItemConfig[]>([]);
@@ -52,8 +53,8 @@ function setup(items: GridsterItemConfig[], options: GridsterConfig = {}): void 
 
 const component = (id: number): GridsterItem => grid.grid.find(item => item.item()['id'] === id)!;
 
-function key(id: number, name: string): void {
-  component(id).el.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+function key(id: number, name: string, shiftKey = false): void {
+  component(id).el.dispatchEvent(new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true }));
   fixture.detectChanges();
 }
 
@@ -184,6 +185,75 @@ describe('items of a group (#710)', () => {
     key(1, 'ArrowDown');
     key(1, ' ');
     expect(saved()).toBe('1:0,1 2:1,0 3:0,2');
+  });
+});
+
+describe('a resize in a group (#710)', () => {
+  /** the place and size the grid shows for each item */
+  const sizes = (): string =>
+    grid.grid
+      .map(item => `${item.item()['id']}:${item.$item().x},${item.$item().y} ${item.$item().cols}x${item.$item().rows}`)
+      .sort()
+      .join(' | ');
+  const stack = (): GridsterItemConfig[] => [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 2, group: 'a', layerIndex: 0 },
+    { id: 2, x: 0, y: 0, cols: 1, rows: 1, group: 'a', layerIndex: 1 },
+    // of the group, but beside the stack
+    { id: 3, x: 0, y: 3, cols: 1, rows: 1, group: 'a', layerIndex: 0 },
+    // on the layer of item 2, three columns right of it, and not to be pushed
+    { id: 4, x: 3, y: 0, cols: 1, rows: 1, layerIndex: 1, dragEnabled: false }
+  ];
+
+  it('moves the same edge of the items over and under the resized one by the same cells', () => {
+    setup(stack(), { allowMultiLayer: true });
+    key(1, ' ', true);
+    key(1, 'ArrowRight');
+    key(1, 'ArrowDown');
+    expect(sizes()).toBe('1:0,0 3x3 | 2:0,0 2x2 | 3:0,3 1x1 | 4:3,0 1x1');
+    key(1, 'Enter');
+    expect(host.items().map(item => `${item.cols}x${item.rows}`)).toEqual(['3x3', '2x2', '1x1', '1x1']);
+    expect(host.changed.sort()).toEqual([1, 2]);
+  });
+
+  it('stops where one of them would be on an item that is not of the group', () => {
+    setup(stack(), { allowMultiLayer: true });
+    key(2, ' ', true);
+    key(2, 'ArrowRight');
+    key(2, 'ArrowRight');
+    // item 2 would reach item 4 with a third column
+    key(2, 'ArrowRight');
+    expect(sizes()).toBe('1:0,0 4x2 | 2:0,0 3x1 | 3:0,3 1x1 | 4:3,0 1x1');
+    key(2, 'Enter');
+  });
+
+  it('stops at the smallest size of one of them', () => {
+    setup(stack(), { allowMultiLayer: true });
+    key(1, ' ', true);
+    key(1, 'ArrowLeft');
+    // item 2 is one column wide
+    expect(sizes()).toBe('1:0,0 2x2 | 2:0,0 1x1 | 3:0,3 1x1 | 4:3,0 1x1');
+    key(1, 'Enter');
+  });
+
+  it('gives all of them their size back when the resize is cancelled', () => {
+    setup(stack(), { allowMultiLayer: true });
+    key(1, ' ', true);
+    key(1, 'ArrowDown');
+    expect(sizes()).toBe('1:0,0 2x3 | 2:0,0 1x2 | 3:0,3 1x1 | 4:3,0 1x1');
+    key(1, 'Escape');
+    expect(sizes()).toBe('1:0,0 2x2 | 2:0,0 1x1 | 3:0,3 1x1 | 4:3,0 1x1');
+    expect(host.changed).toEqual([]);
+  });
+
+  it('resizes only the item itself when the others of its group are beside it', () => {
+    setup([
+      { id: 1, x: 0, y: 0, cols: 1, rows: 1, group: 'a' },
+      { id: 2, x: 3, y: 0, cols: 1, rows: 1, group: 'a' }
+    ]);
+    key(1, ' ', true);
+    key(1, 'ArrowRight');
+    key(1, 'Enter');
+    expect(sizes()).toBe('1:0,0 2x1 | 2:3,0 1x1');
   });
 });
 

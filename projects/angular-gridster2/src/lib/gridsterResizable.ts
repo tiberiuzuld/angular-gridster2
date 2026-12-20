@@ -4,7 +4,7 @@ import { Gridster } from './gridster';
 import { DirTypes } from './gridsterConfig';
 import { GridsterItem } from './gridsterItem';
 import type { KeyboardInteraction } from './gridsterKeyboard';
-import { ResizableHandles } from './gridsterItemConfig';
+import { GridsterItemConfig, ResizableHandles } from './gridsterItemConfig';
 import { GridsterPush } from './gridsterPush';
 import { GridsterPushResize } from './gridsterPushResize';
 import { GridsterResizeEventType } from './gridsterResizeEventType';
@@ -17,6 +17,10 @@ export class GridsterResizable implements KeyboardInteraction {
     clientY: 0
   };
   itemBackup = { x: 0, y: 0, cols: 0, rows: 0 };
+  /** the items resized with this one, with the place and size each had as the resize started, see startGroup() */
+  private followers: { item: GridsterItem; x: number; y: number; cols: number; rows: number }[] = [];
+  /** the place and size of the resized item as the resize started */
+  private groupStart = { x: 0, y: 0, cols: 0, rows: 0 };
   resizeEventScrollType: GridsterResizeEventType = {
     west: false,
     east: false,
@@ -172,6 +176,7 @@ export class GridsterResizable implements KeyboardInteraction {
     this.gridster.previewStyle();
     this.push = new GridsterPush(this.gridsterItem);
     this.pushResize = new GridsterPushResize(this.gridsterItem);
+    this.startGroup();
     this.gridster.dragInProgress = true;
     this.hasRatio = !!($options.itemAspectRatio || this.gridsterItem.$item().itemAspectRatio);
     this.itemBackup = { x: 0, y: 0, cols: 0, rows: 0 };
@@ -525,6 +530,7 @@ export class GridsterResizable implements KeyboardInteraction {
     $item.x = item.x || 0;
     $item.y = item.y || 0;
     this.gridsterItem.setSize();
+    this.endGroup(false);
     if (push) {
       push.restoreItems();
       push.destroy();
@@ -547,6 +553,7 @@ export class GridsterResizable implements KeyboardInteraction {
 
     this.gridsterItem.setSize();
     this.gridsterItem.checkItemChanges(this.gridsterItem.$item(), this.gridsterItem.item());
+    this.endGroup(true);
     if (push) {
       push.setPushedItems();
       push.destroy();
@@ -587,7 +594,86 @@ export class GridsterResizable implements KeyboardInteraction {
   private fits(direction: string): boolean {
     this.pushResize.pushItems(direction);
     this.push.pushItems(direction, this.gridster.$options().disablePushOnResize);
-    return !this.gridster.checkCollision(this.gridsterItem.$item(), true);
+    return !this.gridster.checkCollision(this.gridsterItem.$item(), true) && this.resizeGroup();
+  }
+
+  /**
+   * The items of the group of the resized item that it is over or under, on other layers: they are resized
+   * with it, see GridsterItemConfig.group. The others of the group are beside it, and are pushed as any item.
+   */
+  private startGroup(): void {
+    const $item = this.gridsterItem.$item();
+    const group = this.gridsterItem.item().group;
+    this.followers = [];
+    this.groupStart = { x: $item.x, y: $item.y, cols: $item.cols, rows: $item.rows };
+    if (group === undefined || group === null) {
+      return;
+    }
+    for (const item of this.gridster.grid) {
+      const other = item.$item();
+      const over =
+        other.x < $item.x + $item.cols && other.x + other.cols > $item.x && other.y < $item.y + $item.rows && other.y + other.rows > $item.y;
+      if (item !== this.gridsterItem && item.item().group === group && over) {
+        this.followers.push({ item, x: other.x, y: other.y, cols: other.cols, rows: other.rows });
+      }
+    }
+  }
+
+  /**
+   * Moves the same edges of the others of the stack by the same cells, when each of them can have that size
+   * and is on no item that is not of the group
+   * @returns whether they all can
+   */
+  private resizeGroup(): boolean {
+    if (!this.followers.length) {
+      return true;
+    }
+    const $item = this.gridsterItem.$item();
+    const start = this.groupStart;
+    const members = new Set<GridsterItemConfig>([$item, ...this.followers.map(follower => follower.item.$item())]);
+    const places = this.followers.map(follower => ({
+      ...follower.item.$item(),
+      x: follower.x + $item.x - start.x,
+      y: follower.y + $item.y - start.y,
+      cols: follower.cols + $item.cols - start.cols,
+      rows: follower.rows + $item.rows - start.rows
+    }));
+    for (const place of places) {
+      if (this.gridster.checkGridCollision(place)) {
+        return false;
+      }
+      for (const other of this.gridster.grid) {
+        if (!members.has(other.$item()) && this.gridster.checkCollisionTwoItems(other.$item(), place)) {
+          return false;
+        }
+      }
+    }
+    this.followers.forEach((follower, index) => {
+      const $follower = follower.item.$item();
+      const place = places[index];
+      if ($follower.x !== place.x || $follower.y !== place.y || $follower.cols !== place.cols || $follower.rows !== place.rows) {
+        $follower.x = place.x;
+        $follower.y = place.y;
+        $follower.cols = place.cols;
+        $follower.rows = place.rows;
+        follower.item.setSize();
+      }
+    });
+    return true;
+  }
+
+  /** the end of the resize for the others of the stack: with the size they have, or the one they had */
+  private endGroup(keep: boolean): void {
+    for (const follower of this.followers) {
+      const item = follower.item;
+      if (keep) {
+        item.checkItemChanges(item.$item(), item.item());
+      } else {
+        Object.assign(item.$item(), { x: follower.x, y: follower.y, cols: follower.cols, rows: follower.rows });
+        item.setSize();
+      }
+    }
+    this.followers = [];
   }
 
   /**

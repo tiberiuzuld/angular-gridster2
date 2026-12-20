@@ -35,7 +35,7 @@ export const itemFields: ItemField[] = [
   },
   {
     key: 'group',
-    help: 'The items with the same group move together: a drag of one moves the others by the same cells, where there is room for all of them. With layers they can be one above the other.',
+    help: 'The items with the same group move together: a drag of one moves the others by the same cells, where there is room for all of them, and takes them along to another grid. With layers they can be one above the other, and those are resized together.',
     kind: 'optional'
   }
 ];
