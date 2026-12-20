@@ -132,7 +132,7 @@ test('every preset loads, and a link opens the same setup', async ({ page }) => 
   await page.locator('[id="margin"]').blur();
   await page.waitForTimeout(200);
   const url = page.url();
-  await page.goto('fixture');
+  await page.goto('about:blank');
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForSelector('gridster-item');
   await page.waitForTimeout(400);
@@ -175,7 +175,9 @@ test('a drag is logged in the callbacks, an item takes its own settings, and eve
   const moved = await place(4);
   check('the item is dragged', moved.y > four.y, { four, moved });
 
+  // the page draws after a click, not in it
   await page.getByRole('tab', { name: /Callbacks/ }).click();
+  await page.locator('.wb-callbacks').waitFor();
   const log = (await page.locator('.wb-log li').allTextContents()).join('\n');
   check(
     'the drag is in the log',
@@ -184,10 +186,12 @@ test('a drag is logged in the callbacks, an item takes its own settings, and eve
   );
   check('all the callbacks are described', (await page.locator('.wb-callbacks dt').count()) === 22, await page.locator('.wb-callbacks dt').count());
   await page.getByRole('button', { name: 'Clear the log' }).click();
+  await page.locator('.wb-log .wb-none').waitFor();
   check('the log is cleared', (await page.locator('.wb-log li code').count()) === 0, '');
 
   await page.getByRole('tab', { name: 'Items', exact: true }).click();
   await page.getByRole('button', { name: 'Settings of item 4' }).click();
+  await page.getByRole('heading', { name: 'Settings of item 4' }).waitFor();
   check('every setting of an item is described', (await page.locator('.wb-field').count()) === 18, await page.locator('.wb-field').count());
   await page.locator('[id="item-dragEnabled"]').selectOption('false');
   await page.locator('[id="item-layerIndex"]').fill('2');
@@ -233,6 +237,7 @@ test('a drag is logged in the callbacks, an item takes its own settings, and eve
 
   // every method of the api answers
   await page.getByRole('tab', { name: 'API', exact: true }).click();
+  await page.locator('.wb-methods').waitFor();
   const methods = await page.locator('.wb-methods dt code').allTextContents();
   check('the api is described', methods.length === 8, methods);
   for (const call of await page.locator('.wb-methods dt button').all()) {
@@ -253,8 +258,10 @@ test('a drag is logged in the callbacks, an item takes its own settings, and eve
   );
 
   await page.getByRole('button', { name: 'Dark mode' }).click();
+  await page.getByRole('button', { name: 'Light mode' }).waitFor();
   check('the dark mode is on', (await page.locator('.wb.wb-dark').count()) === 1, '');
   await page.getByRole('button', { name: 'Light mode' }).click();
+  await page.getByRole('button', { name: 'Dark mode' }).waitFor();
   check('and off', (await page.locator('.wb.wb-dark').count()) === 0, '');
   check('with no error on the page', !errors.length, errors.slice(0, 5));
 });

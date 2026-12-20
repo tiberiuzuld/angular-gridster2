@@ -126,8 +126,13 @@ export class Workbench {
 
   readonly values = computed<Values>(() => ({ ...defaults, ...this.changed() }));
   readonly changedCount = computed(() => Object.keys(this.changed()).length);
-  readonly firstOptions = computed(() => this.optionsFor(this.first));
-  readonly secondOptions = computed(() => this.optionsFor(this.second));
+  /** the config of a grid given in whole by a browser test, in place of the one of the inspector */
+  readonly taken = signal<GridsterConfig | null>(null);
+  readonly takenSecond = signal<GridsterConfig | null>(null);
+  /** only the grid, as high and as wide as the window: for the browser tests */
+  readonly bare = signal(false);
+  readonly firstOptions = computed(() => this.taken() ?? this.optionsFor(this.first));
+  readonly secondOptions = computed(() => this.takenSecond() ?? this.optionsFor(this.second));
   readonly lists = computed(() => (this.two() ? [this.first, this.second] : [this.first]));
   /** the item whose settings are shown, with the list it is in; the first item when that one is gone */
   readonly edited = computed<{ item: GridsterItemConfig; list: List } | null>(() => {
@@ -165,6 +170,27 @@ export class Workbench {
     }
     return `options: GridsterConfig = ${write(nest(written), '')};`;
   });
+
+  /**
+   * For the browser tests in e2e, which take the first grid over: they give its whole config and its items, and
+   * the page shows nothing but the grid.
+   */
+  get options(): GridsterConfig {
+    return this.firstOptions();
+  }
+
+  set options(options: GridsterConfig) {
+    this.taken.set(options);
+    this.bare.set(true);
+  }
+
+  get dashboard(): GridsterItemConfig[] {
+    return this.first();
+  }
+
+  set dashboard(items: GridsterItemConfig[]) {
+    this.first.set(items);
+  }
 
   constructor() {
     this.link();

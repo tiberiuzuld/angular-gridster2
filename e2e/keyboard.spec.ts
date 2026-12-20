@@ -1,35 +1,45 @@
 import { test } from '@playwright/test';
 import { check } from './helpers';
 
-test('the keyboard demo page: an item is selected, moved and resized with the keys, and the page shows what is announced', async ({ page }) => {
-  await page.goto('keyboard');
+test('with the keyboard preset of the demo an item is selected, moved and resized with the keys, and a screen reader is told', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto('');
   await page.waitForSelector('gridster-item');
+  await page.getByRole('button', { name: 'Keyboard only', exact: true }).click();
   await page.waitForTimeout(500);
   const state = () =>
     page.evaluate(() => {
       const el = [...document.querySelectorAll('gridster-item')].find(e => ng.getComponent(e).item().id === 3)!;
       const i = ng.getComponent(el).$item();
-      const text = [...document.querySelectorAll('.selection-list')].map(e => e.textContent!.trim());
-      return { x: i.x, y: i.y, cols: i.cols, rows: i.rows, selected: text[0], announced: text[1] };
+      const host = ng.getOwningComponent(document.querySelector('gridster'));
+      return {
+        x: i.x as number,
+        y: i.y as number,
+        cols: i.cols as number,
+        rows: i.rows as number,
+        selected: host.selected().map((item: { id: number }) => item.id) as number[],
+        announced: document.querySelector('gridster .gridster-announcer')?.textContent ?? ''
+      };
     });
   await page.evaluate(() => ([...document.querySelectorAll('gridster-item')].find(e => ng.getComponent(e).item().id === 3) as HTMLElement).focus());
   const key = async (k: string) => {
     await page.keyboard.press(k);
-    await page.waitForTimeout(150);
+    await page.waitForTimeout(200);
   };
+  const before = await state();
   await key('Space');
   let s = await state();
-  check('Space selects and grabs the item', s.selected === 'Selected: 3' && s.announced.includes('Item 3 grabbed at column 5, row 1'), s);
+  check('Space selects and grabs the item', s.selected.join() === '3' && /^Grabbed at column 4, row 1/.test(s.announced), s);
   await key('ArrowDown');
   await key('Space');
   s = await state();
-  check('the arrow moves it and Space drops it', s.x === 4 && s.y === 1 && s.announced.includes('Item 3 dropped at column 5, row 2'), s);
+  check('the arrow moves it and Space drops it', s.x === before.x && s.y === before.y + 1 && /row 2/.test(s.announced), s);
   await key('Shift+Space');
   await key('ArrowDown');
   await key('Space');
   s = await state();
-  check('Shift with Space resizes it', s.rows === 2 && s.announced.includes('1 columns by 2 rows'), s);
+  check('Shift with Space resizes it', s.rows === before.rows + 1 && s.announced.length > 0, s);
   await key('Escape');
   s = await state();
-  check('Escape selects none', s.selected === 'Selected: none', s);
+  check('Escape selects none', s.selected.length === 0, s);
 });

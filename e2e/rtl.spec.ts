@@ -137,13 +137,14 @@ test('resizing toward the far end of an RTL grid that auto-scrolls', async ({ pa
 });
 
 test('RTL empty cell column counted from the right (#909)', async ({ page }) => {
-  await page.goto('rtl', { waitUntil: 'load' });
+  await page.goto('', { waitUntil: 'load' });
   await page.waitForSelector('gridster-item');
   await page.evaluate(() => {
     const host = ng.getOwningComponent(document.querySelector<HTMLElement>('gridster')!);
     window.__calls = [];
     host.options = {
       ...host.options,
+      dirType: 'rtl',
       gridType: 'fixed',
       fixedColWidth: 100,
       fixedRowHeight: 100,

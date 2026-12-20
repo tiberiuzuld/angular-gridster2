@@ -1,4 +1,10 @@
-<div class="wb" [class.wb-dark]="dark()" [style.--inspector]="inspectorWidth() + 'px'" [style.--strip]="stripHeight() + 'px'">
+<div
+  class="wb"
+  [class.wb-dark]="dark()"
+  [class.wb-bare]="bare()"
+  [style.--inspector]="inspectorWidth() + 'px'"
+  [style.--strip]="stripHeight() + 'px'"
+>
   <header class="wb-bar">
     <span class="wb-name">gridster2</span>
     <div class="wb-presets" role="group" aria-label="Start from">
@@ -27,7 +33,7 @@
     </div>
   </header>
 
-  <main class="wb-mat" [class.wb-two]="two()">
+  <main class="wb-mat" [class.wb-two]="two()" [attr.dir]="firstOptions().dirType === 'rtl' ? 'rtl' : null">
     <gridster [options]="firstOptions()">
       @for (item of first(); track item.id) {
         <gridster-item [item]="item">
@@ -49,6 +55,9 @@
   <ng-template #cutout let-item>
     <div class="wb-item">
       <span class="wb-item-id drag-handler">{{ item.id }}</span>
+      @if (item.label) {
+        <span class="wb-item-label">{{ item.label }}</span>
+      }
       <span class="wb-item-size">{{ moved() >= 0 ? item.cols : '' }} × {{ item.rows }}</span>
       <button
         type="button"

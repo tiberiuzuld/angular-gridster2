@@ -1,10 +1,24 @@
 import { Page, test } from '@playwright/test';
 import { check } from './helpers';
 
+const setup = { 'draggable.enabled': true, 'selectable.enabled': true, pushItems: true, swap: false, displayGrid: 'always' };
+
+/** the demo with the selection on, and the items of the tests */
 async function open(page: Page): Promise<void> {
-  await page.goto('selection', { waitUntil: 'load' });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`?o=${encodeURIComponent(JSON.stringify(setup))}`, { waitUntil: 'load' });
   await page.waitForSelector('gridster-item');
-  await page.evaluate(() => document.querySelector('gridster')!.scrollIntoView({ block: 'start' }));
+  await page.evaluate(() =>
+    ng.getOwningComponent(document.querySelector('gridster')).first.set([
+      { cols: 2, rows: 1, y: 0, x: 0, id: 1 },
+      { cols: 2, rows: 2, y: 0, x: 2, id: 2 },
+      { cols: 1, rows: 1, y: 0, x: 4, id: 3 },
+      { cols: 1, rows: 1, y: 1, x: 0, id: 4 },
+      { cols: 1, rows: 1, y: 1, x: 1, id: 5 },
+      { cols: 2, rows: 1, y: 2, x: 0, id: 6 },
+      { cols: 1, rows: 2, y: 1, x: 4, id: 7 }
+    ])
+  );
   await page.waitForTimeout(700);
 }
 
@@ -15,7 +29,14 @@ const selection = (page: Page): Promise<{ api: number[]; marked: number[]; shown
     return {
       api: grid.api.getSelectedItems().map((i: { id: number }) => i.id),
       marked: [...document.querySelectorAll('gridster-item.gridster-item-selected')].map(el => ng.getComponent(el).item().id as number).sort(),
-      shown: document.querySelector('.selection-list')!.textContent!.trim()
+      // what the callback of the config told the page
+      shown:
+        'Selected: ' +
+        (ng
+          .getOwningComponent(document.querySelector('gridster'))
+          .selected()
+          .map((i: { id: number }) => i.id)
+          .join(', ') || 'none')
     };
   });
 
@@ -90,14 +111,18 @@ test('#267: a drag selects the item it moves, and a removed item leaves the sele
   check('and is the selected one', s.api.join() === '3' && s.marked.join() === '3', s);
 
   await click(page, 4, ['Control']);
-  await page.getByRole('button', { name: 'Remove Selected' }).click();
+  await page.getByRole('tab', { name: 'Items', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove 2 selected' }).click();
   await page.waitForTimeout(300);
   s = await selection(page);
   const left = await page.evaluate(() => [...document.querySelectorAll('gridster-item')].map(el => ng.getComponent(el).item().id as number).sort());
   check('the selected items are removed', left.join() === '1,2,5,6,7', left);
   check('and the selection is empty', s.api.length === 0 && s.marked.length === 0 && s.shown === 'Selected: none', s);
 
-  await page.getByRole('button', { name: 'Select All' }).click();
+  await page.evaluate(() => {
+    const host = ng.getOwningComponent(document.querySelector('gridster'));
+    ng.getComponent(document.querySelector('gridster')).api.setSelectedItems(host.first());
+  });
   await page.waitForTimeout(200);
   s = await selection(page);
   check('the api selects all the items', s.api.length === 5 && s.marked.join() === '1,2,5,6,7', s);
@@ -110,7 +135,7 @@ test('#267: the keyboard selects the focused item, adds to the selection, and se
       id => ([...document.querySelectorAll('gridster-item')].find(el => ng.getComponent(el).item().id === id) as HTMLElement).focus(),
       id
     );
-  const scrollTop = () => page.evaluate(() => document.querySelector('app-selection')!.scrollTop);
+  const scrollTop = () => page.evaluate(() => document.querySelector('app-workbench')!.scrollTop);
   const scrolled = await scrollTop();
 
   await focus(2);
@@ -144,6 +169,8 @@ test('#267: the keyboard selects the focused item, adds to the selection, and se
 
   // Tab reaches the items
   await focus(1);
+  // past the button of the item that removes it
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.waitForTimeout(100);
   const focused = await page.evaluate(() => document.activeElement?.nodeName);

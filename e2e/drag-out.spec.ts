@@ -9,14 +9,38 @@ interface Place {
   rows: number;
 }
 
-/** the two grids of the Drag Out page, in view */
+/** the options of both grids: each lets its items out and takes those of the other */
+const setup = {
+  'draggable.enabled': true,
+  'draggable.dragOut': true,
+  acceptItems: true,
+  pushItems: true,
+  swap: false,
+  mobileBreakpoint: 0,
+  minCols: 4,
+  maxCols: 4,
+  minRows: 4,
+  maxRows: 4,
+  displayGrid: 'always'
+};
+
+/** the demo with two grids, and the items of the tests in them */
 async function open(page: Page): Promise<void> {
-  await page.goto('dragOut', { waitUntil: 'load' });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto(`?grids=2&o=${encodeURIComponent(JSON.stringify(setup))}`, { waitUntil: 'load' });
   await page.waitForSelector('gridster-item');
   await page.evaluate(() => {
-    // room above the grids, in the window: an item is dropped there, where there is no grid
-    (document.querySelector('.drag-out') as HTMLElement).style.marginTop = '120px';
-    document.querySelector('.drag-out')!.scrollIntoView({ block: 'center' });
+    const host = ng.getOwningComponent(document.querySelector('gridster'));
+    host.first.set([
+      { cols: 2, rows: 1, y: 0, x: 0, id: 1 },
+      { cols: 1, rows: 1, y: 0, x: 2, id: 2 },
+      { cols: 1, rows: 2, y: 1, x: 0, id: 3 },
+      { cols: 2, rows: 2, y: 1, x: 1, id: 4 }
+    ]);
+    host.second.set([
+      { cols: 1, rows: 1, y: 0, x: 0, id: 5 },
+      { cols: 2, rows: 1, y: 2, x: 1, id: 6 }
+    ]);
   });
   await page.waitForTimeout(700);
 }
@@ -25,7 +49,7 @@ const lists = (page: Page): Promise<{ first: Place[]; second: Place[] }> =>
   page.evaluate(() => {
     const host = ng.getOwningComponent(document.querySelector('gridster'));
     const places = (list: Place[]): Place[] => list.map(i => ({ id: i.id, x: i.x, y: i.y, cols: i.cols, rows: i.rows }));
-    return { first: places(host.first), second: places(host.second) };
+    return { first: places(host.first()), second: places(host.second()) };
   });
 
 const rectOf = (page: Page, selector: string, index = 0): Promise<Rect> =>
@@ -160,9 +184,9 @@ test('#245: the other grid pushes its items out of the way of the item, and puts
   });
   check('nothing changes in the lists before the drop', JSON.stringify(await lists(page)) === JSON.stringify(before), await lists(page));
 
-  // away, to where there is no grid: above the grids
+  // away, to where there is no grid: the bar above the grids
   const first = await rectOf(page, 'gridster', 0);
-  await page.mouse.move(first.left + 200, first.top - 60, { steps: 8 });
+  await page.mouse.move(first.left + 200, first.top - 25, { steps: 8 });
   await page.waitForTimeout(100);
   five = (await shown(page)).find(i => i.id === 5)!;
   check('the pushed item goes back as the item leaves', five.x === 0 && five.y === 0, five);
@@ -199,7 +223,7 @@ test('#245: over an item the other grid cannot push the item has no place, and a
   await page.evaluate(() => {
     const host = ng.getOwningComponent(document.querySelector('gridster'));
     // in place: the grid has the list itself
-    host.second.splice(0, 1, { ...host.second[0], dragEnabled: false });
+    host.second.update((list: Place[]) => [{ ...list[0], dragEnabled: false }, ...list.slice(1)]);
     ng.applyChanges(host);
   });
   await page.waitForTimeout(300);
@@ -216,17 +240,34 @@ test('#245: over an item the other grid cannot push the item has no place, and a
   check('and the item is back in its grid', el.grid === 0 && !el.outside, el);
 });
 
-test('#245: a drop outside the grids goes to dropOutsideCallback, which takes the item away on the bin', async ({ page }) => {
+test('#245: a drop outside the grids goes to dropOutsideCallback, and the item goes back to its place', async ({ page }) => {
   await open(page);
   const before = await lists(page);
-  const bin = await rectOf(page, '.drag-out-bin');
-  await dragTo(page, 6, { x: bin.left + 20, y: bin.top + 100 });
+  const home = (await itemEl(page, 6))!.rect;
+  // the panel under the grids
+  const panel = await rectOf(page, '.wb-strip');
+  await dragTo(page, 6, { x: panel.left + 300, y: panel.top + 60 });
+  check('the item is outside its grid', (await itemEl(page, 6))!.outside, await itemEl(page, 6));
   await page.mouse.up();
   await page.waitForTimeout(500);
-  const after = await lists(page);
-  check('the item is in no list', !after.first.some(i => i.id === 6) && !after.second.some(i => i.id === 6), after);
-  check('the other items stay', after.first.length === before.first.length && after.second.length === before.second.length - 1, after);
-  check('its element is gone', (await itemEl(page, 6)) === null, await itemEl(page, 6));
+  const calls = await page.evaluate(() =>
+    ng
+      .getOwningComponent(document.querySelector('gridster'))
+      .log()
+      .map((entry: { name: string; text: string }) => `${entry.name} ${entry.text}`)
+  );
+  check(
+    'the callback is called with the item',
+    calls.some((call: string) => /^draggable\.dropOutsideCallback item 6/.test(call)),
+    calls
+  );
+  check('the lists stay as they were', JSON.stringify(await lists(page)) === JSON.stringify(before), await lists(page));
+  const el = (await itemEl(page, 6))!;
+  check(
+    'and the item is back at its place',
+    el.grid === 1 && !el.outside && Math.abs(el.rect.left - home.left) < 1.5 && Math.abs(el.rect.top - home.top) < 1.5,
+    el
+  );
 });
 
 test('#245: an item that comes back into its grid is dragged in it as before, and what it pushed goes back as it leaves', async ({ page }) => {
@@ -245,7 +286,7 @@ test('#245: an item that comes back into its grid is dragged in it as before, an
 
   // out, above the grid
   const first = await rectOf(page, 'gridster', 0);
-  await page.mouse.move(first.left + 150, first.top - 50, { steps: 8 });
+  await page.mouse.move(first.left + 150, first.top - 25, { steps: 8 });
   await page.waitForTimeout(100);
   state = await page.evaluate(() =>
     [...document.querySelectorAll('gridster-item')].map(el => {
@@ -275,7 +316,7 @@ test('#245: a grid takes only the items its acceptItems function says yes to', a
   await open(page);
   await page.evaluate(() => {
     const host = ng.getOwningComponent(document.querySelector('gridster'));
-    host.secondOptions = { ...host.secondOptions, acceptItems: (item: { id: number }) => item.id !== 2 };
+    host.takenSecond.set({ ...host.secondOptions(), acceptItems: (item: { id: number }) => item.id !== 2 });
     ng.applyChanges(host);
   });
   await page.waitForTimeout(300);

@@ -188,7 +188,7 @@ test('an item held near the edge of a grid that sets its own size does not fly a
 type Scrolls = Awaited<ReturnType<typeof scrolls>>;
 const scrolls = (page: Page) =>
   page.evaluate(() => {
-    const section = document.querySelector('gridster')!.closest('app-root > :not(mat-nav-list)') as HTMLElement;
+    const section = document.querySelector('gridster')!.closest('app-workbench') as HTMLElement;
     const r = section.getBoundingClientRect();
     return { section: section.scrollTop, page: document.scrollingElement!.scrollTop, bottom: r.bottom, viewport: window.innerHeight };
   });

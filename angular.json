@@ -31,7 +31,7 @@
                 "input": "src"
               }
             ],
-            "styles": ["src/styles.scss", "src/theme.scss"],
+            "styles": ["src/styles.scss"],
             "scripts": [],
             "browser": "src/main.ts"
           },

@@ -50,6 +50,73 @@ export function check(name: string, ok: unknown, detail?: unknown): void {
   expect.soft(!!ok, `${name}: ${JSON.stringify(detail)}`).toBe(true);
 }
 
+/** the options the tests start from, and the items they find when they give none */
+export const baseOptions: Options = {
+  gridType: 'fit',
+  compactType: 'none',
+  margin: 10,
+  outerMargin: true,
+  outerMarginTop: null,
+  outerMarginRight: null,
+  outerMarginBottom: null,
+  outerMarginLeft: null,
+  useTransformPositioning: true,
+  mobileBreakpoint: 640,
+  useBodyForBreakpoint: false,
+  minCols: 1,
+  maxCols: 100,
+  minRows: 1,
+  maxRows: 100,
+  maxItemCols: 100,
+  minItemCols: 1,
+  maxItemRows: 100,
+  minItemRows: 1,
+  maxItemArea: 2500,
+  minItemArea: 1,
+  defaultItemCols: 1,
+  defaultItemRows: 1,
+  fixedColWidth: 105,
+  fixedRowHeight: 105,
+  keepFixedHeightInMobile: false,
+  keepFixedWidthInMobile: false,
+  scrollSensitivity: 10,
+  scrollSpeed: 20,
+  enableEmptyCellClick: false,
+  enableEmptyCellContextMenu: false,
+  enableEmptyCellDrop: false,
+  enableEmptyCellDrag: false,
+  enableOccupiedCellDrop: false,
+  emptyCellDragMaxCols: 50,
+  emptyCellDragMaxRows: 50,
+  ignoreMarginInRow: false,
+  draggable: { enabled: true },
+  resizable: { enabled: true },
+  swap: false,
+  pushItems: true,
+  disablePushOnDrag: false,
+  disablePushOnResize: false,
+  pushDirections: { north: true, east: true, south: true, west: true },
+  pushResizeItems: false,
+  displayGrid: 'always',
+  disableWindowResize: false,
+  disableWarnings: false,
+  scrollToNewItems: false
+};
+
+export const baseDashboard: Record<string, unknown>[] = [
+  { cols: 2, rows: 1, y: 0, x: 0, id: 1 },
+  { cols: 2, rows: 2, y: 0, x: 2, id: 2 },
+  { cols: 1, rows: 1, y: 0, x: 4, id: 3 },
+  { cols: 1, rows: 1, y: 2, x: 5, id: 4 },
+  { cols: 1, rows: 1, y: 1, x: 0, id: 5 },
+  { cols: 1, rows: 1, y: 1, x: 0, id: 6 },
+  { cols: 2, rows: 2, y: 3, x: 5, minItemRows: 2, minItemCols: 2, label: 'Min rows & cols = 2', id: 7 },
+  { cols: 2, rows: 2, y: 2, x: 0, maxItemRows: 2, maxItemCols: 2, label: 'Max rows & cols = 2', id: 8 },
+  { cols: 2, rows: 1, y: 2, x: 2, dragEnabled: true, resizeEnabled: true, label: 'Drag&Resize Enabled', id: 9 },
+  { cols: 1, rows: 1, y: 2, x: 4, dragEnabled: false, resizeEnabled: false, label: 'Drag&Resize Disabled', id: 10 },
+  { cols: 1, rows: 1, y: 2, x: 6, id: 11 }
+];
+
 /**
  * Replaces the options and items of the demo page's grid and waits for the layout.
  * Callbacks named in options.__record record their calls into window.__calls.
@@ -61,11 +128,10 @@ export async function setup(
   route = '',
   cap: { height?: string; width?: string } | null = null
 ): Promise<void> {
-  // the page whose grid the tests take over; the demo itself is at ''
-  await page.goto(route || 'fixture', { waitUntil: 'load' });
+  await page.goto(route, { waitUntil: 'load' });
   await page.waitForSelector('gridster-item');
   await page.evaluate(
-    ([options, dashboard, cap]) => {
+    ([options, dashboard, cap, base, items]) => {
       const host = ng.getOwningComponent(document.querySelector('gridster'));
       window.__calls = [];
       const record =
@@ -76,16 +142,15 @@ export async function setup(
         options[name] = record(name);
       }
       delete options.__record;
-      host.options = { ...host.options, ...options, api: undefined };
+      // the demo gives way to the test: the grid alone, with these options over the ones the tests were written for
+      host.options = { ...base, ...options, api: undefined };
       const el = document.querySelector('gridster') as HTMLElement;
       el.style.maxHeight = cap?.height ?? '';
       el.style.maxWidth = cap?.width ?? '';
-      if (dashboard) {
-        host.dashboard = dashboard;
-      }
+      host.dashboard = dashboard ?? items;
       ng.applyChanges(host);
     },
-    [options, dashboard, cap] as const
+    [options, dashboard, cap, baseOptions, baseDashboard] as const
   );
   await page.waitForTimeout(700);
 }

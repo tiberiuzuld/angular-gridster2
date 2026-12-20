@@ -2,7 +2,8 @@ import { test } from '@playwright/test';
 import { check } from './helpers';
 
 test('every demo page loads without errors (dependency update, merged PRs)', async ({ page }) => {
-  const routes = ['', 'fixture', 'dragOut', 'rtl', 'selection', 'keyboard'];
+  // every address opens the demo
+  const routes = ['', 'workbench', '?grids=2'];
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => {

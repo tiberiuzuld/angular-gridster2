@@ -1,7 +1,7 @@
 app-workbench {
   display: block;
   height: 100%;
-  overflow: hidden !important;
+  overflow: hidden;
 }
 
 .wb {
@@ -249,6 +249,30 @@ app-workbench {
 gridster-item:hover .wb-item-remove,
 .wb-item-remove:focus-visible {
   opacity: 1;
+}
+
+/* a text of its own on an item: it can be selected */
+.wb-item-label {
+  user-select: text;
+}
+
+/* only the grid, for the browser tests */
+app-workbench:has(.wb-bare) {
+  overflow: auto;
+}
+
+.wb.wb-bare {
+  display: block;
+}
+
+.wb.wb-bare > :not(.wb-mat),
+.wb.wb-bare .wb-item-remove {
+  display: none;
+}
+
+.wb.wb-bare .wb-mat {
+  display: block;
+  height: 100%;
 }
 
 /* inspector */
@@ -658,7 +682,7 @@ gridster-item:hover .wb-item-remove,
 
 @media (max-width: 860px) {
   app-workbench {
-    overflow: auto !important;
+    overflow: auto;
   }
 
   .wb {

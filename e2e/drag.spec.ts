@@ -127,14 +127,14 @@ test('delayed drag start on selected text does not leave the item stuck (#421)',
   ]);
   const it = await item(page, 1);
   await page.evaluate(() => {
-    const label = document.querySelector<HTMLElement>('gridster-item label')!;
+    const label = document.querySelector<HTMLElement>('gridster-item .wb-item-label')!;
     const range = document.createRange();
     range.selectNodeContents(label);
     getSelection()!.removeAllRanges();
     getSelection()!.addRange(range);
   });
   const label = await page.evaluate(() => {
-    const b = document.querySelector<HTMLElement>('gridster-item label')!.getBoundingClientRect();
+    const b = document.querySelector<HTMLElement>('gridster-item .wb-item-label')!.getBoundingClientRect();
     return { x: b.left + 8, y: b.top + b.height / 2 };
   });
   await page.mouse.move(label.x, label.y);
@@ -549,7 +549,7 @@ test('#930: with insertLine a line shows where the item is inserted, and the ite
     line,
     second: second.rect
   });
-  await page.mouse.move(p.x, p.y - 250, { steps: 8 });
+  await page.mouse.move(p.x, p.y - 235, { steps: 8 });
   await page.waitForTimeout(100);
   line = await preview();
   check('then above item 1', line.line && line.rect.bottom < first.rect.top + 1, { line, first: first.rect });
