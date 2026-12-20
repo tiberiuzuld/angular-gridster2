@@ -732,12 +732,16 @@ test('#763: the items of the focused layer are above the others, where a press r
 });
 
 test('#689: an item dragged onto several items changes places with all of them', async ({ page }) => {
-  await setup(page, fixedGrid({ swap: true, pushItems: false, draggable: { enabled: true, delayStart: 0, ignoreContent: false } }), [
-    { id: 1, x: 0, y: 0, cols: 2, rows: 1 },
-    { id: 2, x: 0, y: 1, cols: 1, rows: 1 },
-    { id: 3, x: 1, y: 1, cols: 1, rows: 1 },
-    { id: 4, x: 3, y: 0, cols: 1, rows: 1 }
-  ]);
+  await setup(
+    page,
+    fixedGrid({ swap: true, swapMultiple: true, pushItems: false, draggable: { enabled: true, delayStart: 0, ignoreContent: false } }),
+    [
+      { id: 1, x: 0, y: 0, cols: 2, rows: 1 },
+      { id: 2, x: 0, y: 1, cols: 1, rows: 1 },
+      { id: 3, x: 1, y: 1, cols: 1, rows: 1 },
+      { id: 4, x: 3, y: 0, cols: 1, rows: 1 }
+    ]
+  );
   const places = async () =>
     (await items(page))
       .slice()

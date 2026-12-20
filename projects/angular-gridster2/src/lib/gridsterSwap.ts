@@ -67,14 +67,14 @@ export class GridsterSwap {
   }
 
   checkSwap(pushedBy: GridsterItem): void {
-    if (!this.swapOne(pushedBy)) {
+    if (!this.swapOne(pushedBy) && this.gridster.$options().swapMultiple) {
       this.swapSeveral(pushedBy);
     }
   }
 
   /**
    * The dragged item is on more than one item: they all take the cells it left, each moved by as many cells
-   * as the dragged item, the other way, so they keep their arrangement (#689). Only when all of them fit there.
+   * as the dragged item, the other way, so they keep their arrangement (swapMultiple, #689). Only when all of them fit there.
    */
   private swapSeveral(pushedBy: GridsterItem): boolean {
     const $item = pushedBy.$item();

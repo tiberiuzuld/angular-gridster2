@@ -125,8 +125,9 @@ export const GridsterConfigService: GridsterConfig = {
     multiple: true, // Ctrl or Cmd adds an item or takes it out, Shift selects up to the item
     change: undefined // callback when the selection changes. Arguments: selected items, grid
   },
-  swap: true, // allow items to switch position if drop on top of another; on several items, with all of them when they fit where it was
+  swap: true, // allow items to switch position if drop on top of another
   swapWhileDragging: false, // allow items to switch position while dragging
+  swapMultiple: false, // with swap: an item dragged onto several items changes places with all of them
   pushItems: false, // push items when resizing and dragging
   disablePushOnDrag: false, // disable push on drag
   disablePushOnResize: false, // disable push on resize

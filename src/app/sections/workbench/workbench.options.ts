@@ -333,10 +333,16 @@ export const groups: Group[] = [
       {
         path: 'swap',
         label: 'Swap',
-        help: 'Allow items to switch position if drop on top of another. An item dropped on several items changes places with all of them, when they fit where it was',
+        help: 'Allow items to switch position if drop on top of another',
         kind: 'switch'
       },
-      { path: 'swapWhileDragging', label: 'Swap while dragging', help: 'Swap items while dragging and save new position', kind: 'switch' }
+      { path: 'swapWhileDragging', label: 'Swap while dragging', help: 'Swap items while dragging and save new position', kind: 'switch' },
+      {
+        path: 'swapMultiple',
+        label: 'Swap multiple',
+        help: 'With swap: an item dragged onto several items changes places with all of them. They take the cells it left and keep their arrangement, when all of them fit there. With pushItems the push comes first',
+        kind: 'switch'
+      }
     ]
   },
   {

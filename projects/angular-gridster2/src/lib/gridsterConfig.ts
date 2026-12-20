@@ -172,6 +172,12 @@ export type GridsterConfig = {
   selectable?: Selectable;
   swap?: boolean;
   swapWhileDragging?: boolean;
+  /**
+   * With swap: an item dragged onto several items changes places with all of them. They take the cells it
+   * left, each moved by as many cells as the dragged item, the other way, so they keep their arrangement. Only
+   * when all of them fit there and can be dragged. With pushItems the push comes first.
+   */
+  swapMultiple?: boolean;
   pushItems?: boolean;
   disablePushOnDrag?: boolean;
   disablePushOnResize?: boolean;

@@ -58,7 +58,7 @@ test('the inspector has every option of the config, and the callbacks list the r
   const unset = ['draggable.axis', 'keyboardAnnouncement'];
   const unknown = [...shown, ...result.callbacks].filter(path => !result.leaves.includes(path) && !unset.includes(path));
   check('and the page has no option the grid does not have', !unknown.length, unknown);
-  check('with all of them there', shown.length === 97 && result.callbacks.length === 22, [shown.length, result.callbacks.length]);
+  check('with all of them there', shown.length === 98 && result.callbacks.length === 22, [shown.length, result.callbacks.length]);
 });
 
 // in parts that run side by side: each one sets every fourth option
@@ -124,7 +124,7 @@ for (let part = 0; part < PARTS; part++) {
         failed.push({ path, reset: back, before });
       }
     }
-    check(`all ${paths.length} of the ${all.length} options work`, !failed.length && all.length === 97 && paths.length > 20, failed.slice(0, 12));
+    check(`all ${paths.length} of the ${all.length} options work`, !failed.length && all.length === 98 && paths.length > 20, failed.slice(0, 12));
     check('with no error on the page', !errors.length, errors.slice(0, 5));
   });
 }

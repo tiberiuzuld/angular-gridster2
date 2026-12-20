@@ -78,7 +78,7 @@ describe('GridsterSwap', () => {
 
   it('swaps a wide item with the two items it is dragged onto, which keep their order (#689)', () => {
     const items = [tile(0, 0, 2, 1), tile(0, 1), tile(1, 1)];
-    drag(items, 0, [[0, 1]]);
+    drag(items, 0, [[0, 1]], { swapMultiple: true });
     expect(items.map(i => [i.x, i.y])).toEqual([
       [0, 1],
       [0, 0],
@@ -88,10 +88,15 @@ describe('GridsterSwap', () => {
 
   it('swaps an item with several items of other sizes, two rows away (#689)', () => {
     const items = [tile(0, 0, 3, 2), tile(0, 2, 2, 2), tile(2, 2, 1, 1), tile(2, 3, 1, 1)];
-    drag(items, 0, [
-      [0, 1],
-      [0, 2]
-    ]);
+    drag(
+      items,
+      0,
+      [
+        [0, 1],
+        [0, 2]
+      ],
+      { swapMultiple: true }
+    );
     expect(items.map(i => [i.x, i.y])).toEqual([
       [0, 2],
       [0, 0],
@@ -102,10 +107,15 @@ describe('GridsterSwap', () => {
 
   it('gives the items it swapped with their places back when the item is dragged back (#689)', () => {
     const items = [tile(0, 0, 2, 1), tile(0, 1), tile(1, 1)];
-    drag(items, 0, [
-      [0, 1],
-      [0, 0]
-    ]);
+    drag(
+      items,
+      0,
+      [
+        [0, 1],
+        [0, 0]
+      ],
+      { swapMultiple: true }
+    );
     expect(items.map(i => [i.x, i.y])).toEqual([
       [0, 0],
       [0, 1],
@@ -116,7 +126,7 @@ describe('GridsterSwap', () => {
   it('does not swap with several items when one of them has no room where the item was (#689)', () => {
     // the item below is three columns wide: it does not fit in the two columns the dragged item leaves
     const items = [tile(0, 0, 2, 1), tile(0, 1, 3, 1), tile(2, 0)];
-    drag(items, 0, [[0, 1]]);
+    drag(items, 0, [[0, 1]], { swapMultiple: true });
     expect(items.map(i => [i.x, i.y])).toEqual([
       [0, 0],
       [0, 1],
@@ -126,6 +136,16 @@ describe('GridsterSwap', () => {
 
   it('does not swap with several items when one of them cannot be dragged (#689)', () => {
     const items = [tile(0, 0, 2, 1), tile(0, 1), { ...tile(1, 1), dragEnabled: false }];
+    drag(items, 0, [[0, 1]], { swapMultiple: true });
+    expect(items.map(i => [i.x, i.y])).toEqual([
+      [0, 0],
+      [0, 1],
+      [1, 1]
+    ]);
+  });
+
+  it('does not swap with several items without swapMultiple', () => {
+    const items = [tile(0, 0, 2, 1), tile(0, 1), tile(1, 1)];
     drag(items, 0, [[0, 1]]);
     expect(items.map(i => [i.x, i.y])).toEqual([
       [0, 0],
