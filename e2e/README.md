@@ -16,7 +16,7 @@ Without the system libraries the browsers need, run the tests in the Playwright 
 
 ```sh
 docker run --rm --network host --ipc host --user $(id -u):$(id -g) -e HOME=/tmp -v "$PWD":/repo -w /repo \
-  mcr.microsoft.com/playwright:v1.66.0-noble npx playwright test -c e2e
+  mcr.microsoft.com/playwright:v1.66.1-noble npx playwright test -c e2e
 ```
 
 Keep the image version the same as `@playwright/test` in `package.json`.
