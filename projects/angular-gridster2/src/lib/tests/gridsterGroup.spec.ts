@@ -186,6 +186,31 @@ describe('items of a group (#710)', () => {
     key(1, ' ');
     expect(saved()).toBe('1:0,1 2:1,0 3:0,2');
   });
+
+  it('are dragged onto the cells of an item of another grid that is over this one without an error', () => {
+    setup(pair());
+    // as GridsterGuest has it: no object of the app
+    grid.guest = { $item: () => ({ x: 0, y: 1, cols: 1, rows: 1 }), gridster: grid } as never;
+    key(1, ' ');
+    expect(() => key(1, 'ArrowDown')).not.toThrow();
+    key(1, 'Escape');
+    grid.guest = null;
+  });
+
+  it('are moved out of the way of an item of their group that is inserted, with insertLine', () => {
+    setup(
+      [
+        { id: 1, x: 0, y: 0, cols: 1, rows: 1, group: 'a' },
+        { id: 2, x: 0, y: 2, cols: 1, rows: 1, group: 'a' },
+        { id: 3, x: 0, y: 1, cols: 1, rows: 1 }
+      ],
+      { draggable: { insertLine: true } }
+    );
+    key(1, ' ');
+    key(1, 'ArrowDown');
+    key(1, ' ');
+    expect(saved()).toBe('1:0,2 2:0,3 3:0,1');
+  });
 });
 
 describe('a group and an item taken away during the drag', () => {

@@ -9,6 +9,6 @@ export { GridsterConfigService } from './lib/gridsterConfig.constant';
 export { GridsterCompact } from './lib/gridsterCompact';
 export { GridsterItem } from './lib/gridsterItem';
 export type { GridsterItemConfig, GridsterItemPlace, ResizableHandles } from './lib/gridsterItemConfig';
-export { GridsterPush } from './lib/gridsterPush';
+export { GridsterPush, type GridsterPushState } from './lib/gridsterPush';
 export { GridsterPushResize } from './lib/gridsterPushResize';
 export { GridsterSwap } from './lib/gridsterSwap';

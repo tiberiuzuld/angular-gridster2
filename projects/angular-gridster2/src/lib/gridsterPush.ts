@@ -1,6 +1,14 @@
 import { Gridster } from './gridster';
 import { GridsterItem } from './gridsterItem';
 
+/** see GridsterPush.snapshot() */
+export type GridsterPushState = {
+  items: GridsterItem[];
+  paths: { x: number; y: number; step?: boolean; back?: boolean; went?: boolean }[][];
+  followers: Map<GridsterItem, { x: number; y: number }>;
+  places: Map<GridsterItem, { x: number; y: number }>;
+};
+
 export class GridsterPush {
   public fromSouth = 'fromSouth';
   public fromNorth = 'fromNorth';
@@ -37,6 +45,11 @@ export class GridsterPush {
   private readonly activePushes = new Set<GridsterItem>();
   /** with pushLine: the items that went along with pushed items, see alignLine() */
   private readonly followers = new Map<GridsterItem, { x: number; y: number }>();
+  /**
+   * The items that move with the moved one, see GridsterItemConfig.group: the drag gives them their places,
+   * and the push leaves them alone. Set by GridsterDraggable for the time of a drag.
+   */
+  companions = new Set<GridsterItem>();
   /** an item is inserted, see Draggable.insertLine: what it lands on only moves that way, down or to the end */
   private inserting: 'south' | 'east' | null = null;
 
@@ -58,6 +71,8 @@ export class GridsterPush {
   /**
    * @param previous where the moved item was before this move: an item it lands on can take those cells
    *   when it cannot be pushed further (with allowPushBack)
+   * With pushLine the items that go along with a pushed item move in checkPushBack(), which is called once the
+   * moved item has the place it keeps for this step: call it after this, as for the items that go back.
    * @param insert the item is inserted at its place, see Draggable.insertLine: the items it lands on move
    *   down ('south') or to the end of the row ('east') and no other way, also in a grid that does not push
    */
@@ -69,13 +84,10 @@ export class GridsterPush {
       this.inserting = insert;
       const pushed = this.push(this.gridsterItem, insert === 'south' ? this.fromNorth : insert === 'east' ? this.fromWest : direction);
       if (!pushed) {
-        // the moved item goes back to a place it had: the line follows in checkPushBack(), once it is there
         this.restoreTempItems();
-      } else if (this.group() === undefined) {
-        // the other items of a dragged group get their places after this, see GridsterDraggable.placeGroup():
-        // then the line follows in checkPushBack(), and does not take the cells they go to
-        this.alignLine();
       }
+      // the line of pushLine follows in checkPushBack(): only then the moved item has the place it keeps, and
+      // the other items of its group theirs
       this.inserting = null;
       this.pushedItemsOrder = [];
       this.pushedItemsTemp = [];
@@ -85,6 +97,36 @@ export class GridsterPush {
     } else {
       return false;
     }
+  }
+
+  /** what the push has done so far, with the places of the items: for restore() */
+  snapshot(): GridsterPushState {
+    return {
+      items: [...this.pushedItems],
+      paths: this.pushedItemsPath.map(path => path.map(place => ({ ...place }))),
+      followers: new Map([...this.followers].map(([item, place]) => [item, { ...place }])),
+      places: new Map(this.gridster.grid.map(item => [item, { x: item.$item().x, y: item.$item().y }]))
+    };
+  }
+
+  /**
+   * Undoes the pushes since a snapshot, for a step of a drag that did not give the moved item the cells it
+   * asked for: the items this push moved are where they were then
+   */
+  restore(state: GridsterPushState): void {
+    for (const item of new Set([...this.pushedItems, ...this.followers.keys(), ...state.items, ...state.followers.keys()])) {
+      const place = state.places.get(item);
+      const $item = item.$item();
+      if (place && this.gridster.grid.includes(item) && ($item.x !== place.x || $item.y !== place.y)) {
+        $item.x = place.x;
+        $item.y = place.y;
+        item.setSize();
+      }
+    }
+    this.pushedItems = [...state.items];
+    this.pushedItemsPath = state.paths.map(path => path.map(place => ({ ...place })));
+    this.followers.clear();
+    state.followers.forEach((place, item) => this.followers.set(item, { ...place }));
   }
 
   restoreTempItems(): void {
@@ -193,12 +235,43 @@ export class GridsterPush {
       }
     }
     // the items that went along come back with them, which can make room for more
-    if (change || (this.alignLine() && this.lineRounds++ < 100)) {
+    if (change || this.homeTogether() || (this.alignLine() && this.lineRounds++ < 100)) {
       this.checkPushBack();
     } else {
       this.lineRounds = 0;
       this.report();
     }
+  }
+
+  /**
+   * Pushed items that are on the own places of each other, in a ring, cannot go back one by one: each finds
+   * its place taken. All that can go to their own places at the same time do.
+   * @returns whether an item went back
+   */
+  private homeTogether(): boolean {
+    const gridster = this.gridster;
+    let home = this.pushedItems.filter(item => gridster.grid.includes(item));
+    if (home.length < 2) {
+      return false;
+    }
+    const now = new Map(home.map(item => [item, { x: item.$item().x, y: item.$item().y }]));
+    const place = (item: GridsterItem, to: { x: number; y: number }): void => {
+      item.$item().x = to.x;
+      item.$item().y = to.y;
+    };
+    // all at their own places; then, round by round, the ones that are on another item go back where they were
+    home.forEach(item => place(item, this.pushedItemsPath[this.pushedItems.indexOf(item)][0]));
+    for (let blocked = true; blocked && home.length;) {
+      const stay = home.filter(item => gridster.findItemWithItem(item.$item()));
+      blocked = stay.length > 0;
+      stay.forEach(item => place(item, now.get(item)!));
+      home = home.filter(item => !stay.includes(item));
+    }
+    for (const item of home) {
+      item.setSize();
+      this.removeFromPushed(this.pushedItems.indexOf(item));
+    }
+    return home.length > 0;
   }
 
   /**
@@ -235,12 +308,22 @@ export class GridsterPush {
     }
   }
 
+  /** whether the app does not allow the place an item has now, see itemValidateCallback */
+  private refused(item: GridsterItem): boolean {
+    const validate = this.gridster.options().itemValidateCallback;
+    return !!validate && !validate(item.$item());
+  }
+
   private push(gridsterItem: GridsterItem, direction: string): boolean {
     if (this.iteration > 100) {
       console.warn('max iteration reached');
       return false;
     }
     if (this.gridster.checkGridCollision(gridsterItem.$item())) {
+      return false;
+    }
+    // an item is not pushed to a place the app does not allow: the push goes another way, or not at all
+    if (gridsterItem !== this.gridsterItem && this.refused(gridsterItem)) {
       return false;
     }
     if (direction === '') {
@@ -263,7 +346,12 @@ export class GridsterPush {
     this.activePushes.add(gridsterItem);
     for (const itemCollision of conflicts) {
       // The dragged item and its active push chain already occupy their target cells, see canBePushed()
-      if (this.activePushes.has(itemCollision) || !GridsterPush.canBePushed(itemCollision)) {
+      // nor are the items that move with a dragged one pushed, see companions: they have the places the drag
+      // gives them
+      const companion = this.companions.has(itemCollision);
+      // and an item of another grid that is over this one has its place from its own drag
+      const guest = itemCollision === this.gridster.guest;
+      if (this.activePushes.has(itemCollision) || companion || guest || !GridsterPush.canBePushed(itemCollision)) {
         makePush = false;
         break;
       }
@@ -327,7 +415,7 @@ export class GridsterPush {
     const left = this.previous;
     const intoLeftCells =
       !!left && $item.x < left.x + moving.cols && $item.x + $item.cols > left.x && $item.y < left.y + moving.rows && $item.y + $item.rows > left.y;
-    if (intoLeftCells && !this.gridster.checkGridCollision($item) && !this.gridster.findItemWithItem($item)) {
+    if (intoLeftCells && !this.gridster.checkGridCollision($item) && !this.refused(gridsterItemCollide) && !this.gridster.findItemWithItem($item)) {
       gridsterItemCollide.setSize();
       this.addToPushed(gridsterItemCollide, true);
       return true;
@@ -464,22 +552,12 @@ export class GridsterPush {
    * it is out of its way, as an item it pushed aside, and a drop saves it there.
    * @returns whether an item got another place
    */
-  /**
-   * The group of a dragged item, see GridsterItemConfig.group: its other items move with it. Undefined for
-   * none, and on a resize, where the items of the group beside the item are pushed as any item
-   */
-  private group(): string | number | undefined {
-    // an item that comes in from outside the grid has no object of the app, see GridsterGuest
-    return this.allowPushBack ? ((this.gridsterItem as Partial<GridsterItem>).item?.().group ?? undefined) : undefined;
-  }
-
   private alignLine(): boolean {
     const gridster = this.gridster;
     if (!gridster.$options().pushLine && !this.followers.size) {
       return false;
     }
     const on = gridster.$options().pushLine && !this.inserting;
-    const group = this.group();
     const layer = (item: GridsterItem): number => item.$item().layerIndex ?? gridster.$options().defaultLayerIndex;
     const leaders = on
       ? this.pushedItems.filter((item, i) => {
@@ -490,8 +568,7 @@ export class GridsterPush {
     const wanted = new Map<GridsterItem, { x: number; y: number }>();
     for (const item of gridster.grid) {
       const own = item.item();
-      const grouped = group !== undefined && own.group === group;
-      if (item === this.gridsterItem || grouped || this.pushedItems.includes(item) || !GridsterPush.canBePushed(item)) {
+      if (item === this.gridsterItem || this.companions.has(item) || this.pushedItems.includes(item) || !GridsterPush.canBePushed(item)) {
         continue;
       }
       const place = { x: own.x || 0, y: own.y || 0 };
@@ -537,6 +614,7 @@ export class GridsterPush {
     // each towards its place cell by cell, as far as the cells are free: it does not jump over an item that
     // stays. One that waits for another to make room goes on in a later round
     let changed = false;
+    const validate = gridster.options().itemValidateCallback;
     const free = ($item: ReturnType<GridsterItem['$item']>, x: number, y: number): boolean => {
       const from = { x: $item.x, y: $item.y };
       $item.x = x;
@@ -570,12 +648,22 @@ export class GridsterPush {
         // home is home: straight to its own place when that is free, whatever is on the way
         let went =
           place.x === (own.x || 0) && place.y === (own.y || 0) && ($item.x !== place.x || $item.y !== place.y) && free($item, place.x, place.y);
+        const trail = [{ x: $item.x, y: $item.y }];
         while ($item.x !== place.x || $item.y !== place.y) {
           const stepX = $item.x !== place.x && free($item, $item.x + Math.sign(place.x - $item.x), $item.y);
           if (!stepX && !($item.y !== place.y && free($item, $item.x, $item.y + Math.sign(place.y - $item.y)))) {
             break;
           }
+          trail.push({ x: $item.x, y: $item.y });
           went = true;
+        }
+        // it stops at a place the app allows, see itemValidateCallback: over the others it only passes
+        while (trail.length > 1 && validate && !validate($item)) {
+          trail.pop();
+          const back = trail[trail.length - 1];
+          $item.x = back.x;
+          $item.y = back.y;
+          went = trail.length > 1;
         }
         if (went) {
           item.setSize();
@@ -627,7 +715,8 @@ export class GridsterPush {
       y = pushedItem.$item().y;
       pushedItem.$item().x = lastPosition.x;
       pushedItem.$item().y = lastPosition.y;
-      if (!this.gridster.findItemWithItem(pushedItem.$item())) {
+      // a cell on the way back, see pushBackPartially, is one the app has not seen the item at
+      if (!this.gridster.findItemWithItem(pushedItem.$item()) && !(lastPosition.step && this.refused(pushedItem))) {
         pushedItem.setSize();
         path.splice(j + 1, path.length - j - 1);
         // the place it has now

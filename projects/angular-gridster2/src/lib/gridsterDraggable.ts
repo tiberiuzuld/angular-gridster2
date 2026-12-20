@@ -212,6 +212,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     this.push = new GridsterPush(this.gridsterItem, true);
     this.swap = new GridsterSwap(this.gridsterItem);
     this.startGroup();
+    this.push.companions = new Set(this.followers.map(follower => follower.item));
     this.gridster.dragInProgress = true;
     this.gridster.updateGrid();
     this.path.push({
@@ -734,6 +735,13 @@ export class GridsterDraggable implements KeyboardInteraction {
         direction = this.push.fromSouth;
       }
       const $options = this.gridster.$options();
+      // what the items are moved to for the cells that are asked for is undone when the item does not get them
+      const pushed = this.push.snapshot();
+      const swapped = this.swap.state();
+      const undo = (): void => {
+        this.push.restore(pushed);
+        this.swap.restoreState(swapped);
+      };
       this.push.pushItems(direction, $options.disablePushOnDrag, lastPosition);
       this.swap.swapItems();
       this.collision = this.gridster.checkCollision($item);
@@ -750,6 +758,13 @@ export class GridsterDraggable implements KeyboardInteraction {
             y: $item.y
           });
         }
+        undo();
+        if (this.gridster.findItemWithItem($item)) {
+          // the cells on the way were free only for what is undone
+          $item.x = this.positionXBackup;
+          $item.y = this.positionYBackup;
+          this.path.length = steps;
+        }
       } else {
         this.path.push({
           x: $item.x,
@@ -761,6 +776,7 @@ export class GridsterDraggable implements KeyboardInteraction {
         $item.x = this.positionXBackup;
         $item.y = this.positionYBackup;
         this.path.length = steps;
+        undo();
         this.placeGroup();
       }
       this.push.checkPushBack();

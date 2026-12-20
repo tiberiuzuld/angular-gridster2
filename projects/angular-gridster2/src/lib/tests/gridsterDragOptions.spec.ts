@@ -146,24 +146,26 @@ describe('the options of a drag', () => {
     expect(at(other)).toEqual({ x: 1, y: 0 });
   });
 
-  it('tells the app about a pushed item the drop sends back', () => {
+  it('pushes an item only to a place the app allows, and saves it there', () => {
     const pushed = vi.fn();
     const [moved, other] = setup(
       [
         { x: 0, y: 0, cols: 1, rows: 1 },
         { x: 1, y: 0, cols: 1, rows: 1 }
       ],
-      // the place the push gives to the other item is not valid
+      // not to the right of the other item, and not below it
       { itemPushCallback: pushed, itemValidateCallback: (item: GridsterItemConfig) => item.x < 2 && item.y < 1 }
     );
     press(moved, ' ');
     press(moved, 'ArrowRight');
-    const shown = at(other);
-    expect(shown).not.toEqual({ x: 1, y: 0 });
+    // the cell the moved item left
+    expect(at(other)).toEqual({ x: 0, y: 0 });
     pushed.mockClear();
     press(moved, 'Enter');
-    expect(at(other)).not.toEqual(shown);
-    expect(pushed).toHaveBeenCalledWith(other.item(), other, at(other));
+    expect(at(other)).toEqual({ x: 0, y: 0 });
+    expect(other.item()).toMatchObject({ x: 0, y: 0 });
+    // it stays: no other report
+    expect(pushed).not.toHaveBeenCalled();
   });
 
   it('keeps an item with pushEnabled false from pushResizeItems', () => {

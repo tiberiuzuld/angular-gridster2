@@ -50,6 +50,26 @@ export class GridsterSwap {
     }
   }
 
+  /** the items that have changed places with the dragged one, and where they are: for restoreState() */
+  state(): { item: GridsterItem; x: number; y: number }[] {
+    return this.swapedItems.map(item => ({ item, x: item.$item().x, y: item.$item().y }));
+  }
+
+  /**
+   * Undoes the changes of places since state(), for a step of a drag that did not give the dragged item the
+   * cells it asked for: the items that had changed places with it then are where they were
+   */
+  restoreState(state: { item: GridsterItem; x: number; y: number }[]): void {
+    this.restoreSwapItem();
+    const items = state.filter(({ item }) => this.gridster.grid.includes(item));
+    for (const { item, x, y } of items) {
+      item.$item().x = x;
+      item.$item().y = y;
+      item.setSize();
+    }
+    this.swapedItems = items.map(({ item }) => item);
+  }
+
   restoreSwapItem(): void {
     for (const swaped of this.swapedItems) {
       swaped.$item().x = swaped.item().x || 0;

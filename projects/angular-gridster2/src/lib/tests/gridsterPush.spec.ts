@@ -101,6 +101,32 @@ describe('GridsterPush', () => {
     return seen;
   }
 
+  describe('itemValidateCallback', () => {
+    // the item below the dragged one is not allowed a row further down
+    const refuse = { itemValidateCallback: (item: GridsterItemConfig) => !(item.x === 0 && item.y === 2) };
+
+    it('pushes an item another way when the app does not allow the place the push would give it', () => {
+      const all = [tile(0, 0), tile(0, 1)];
+      expect(steps(all, 0, [[0, 1]], refuse)).toEqual(['0,1 1,1', '0,1 1,1']);
+    });
+
+    it('does not push it at all when it has no other way: the dragged item stays', () => {
+      const all = [tile(0, 0), tile(0, 1)];
+      const down = { pushDirections: { north: false, east: false, south: true, west: false }, swap: false };
+      expect(steps(all, 0, [[0, 1]], { ...refuse, ...down })).toEqual(['0,0 0,1', '0,0 0,1']);
+    });
+
+    it('takes an item that goes along with a line only to places the app allows', () => {
+      const all = [tile(0, 0), tile(0, 1), tile(2, 1)];
+      const seen = steps(all, 0, [[0, 1]], {
+        pushLine: true,
+        pushDirections: { north: false, east: false, south: true, west: false },
+        itemValidateCallback: item => !(item.x === 2 && item.y === 2)
+      });
+      expect(seen).toEqual(['0,1 0,2 2,1', '0,1 0,2 2,1']);
+    });
+  });
+
   describe('pushBackPartially (#432)', () => {
     // a small item beside a large one of three rows, pushed down only
     const items = (): GridsterItemConfig[] => [tile(0, 0), tile(1, 0, 2, 3)];
@@ -215,7 +241,7 @@ describe('GridsterPush', () => {
     });
 
     /** a grid of 4 by 8 cells with an item that comes in from outside it at the first cell, as GridsterGuest has it */
-    function guestOver(items: GridsterItemConfig[]): { grid: Gridster; push: GridsterPush; places: () => string } {
+    function guestOver(items: GridsterItemConfig[]): { grid: Gridster; push: GridsterPush; places: () => string; go: () => boolean } {
       const fixture = TestBed.createComponent(PushGrid);
       fixture.componentInstance.items = items;
       Object.assign(fixture.componentInstance.options, { minCols: 4, maxCols: 4, minRows: 8, maxRows: 8, pushLine: true });
@@ -223,23 +249,32 @@ describe('GridsterPush', () => {
       const grid: Gridster = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
       const place = tile(0, 0);
       const guest = { $item: () => place, gridster: grid } as unknown as GridsterItem;
-      return { grid, push: new GridsterPush(guest, true), places: () => grid.grid.map(item => `${item.$item().x},${item.$item().y}`).join(' ') };
+      // over the grid, as its guest: its cells are taken
+      grid.guest = guest;
+      const push = new GridsterPush(guest, true);
+      /** a step of its drag: the push, and then what follows once it has its place */
+      const go = (): boolean => {
+        const pushed = push.pushItems(push.fromNorth);
+        push.checkPushBack();
+        return pushed;
+      };
+      return { grid, push, go, places: () => grid.grid.map(item => `${item.$item().x},${item.$item().y}`).join(' ') };
     }
 
     it('moves the line for an item that comes in from outside the grid, which has no object of the app', () => {
-      const { push, places } = guestOver([tile(0, 0), tile(2, 0)]);
-      expect(push.pushItems(push.fromNorth)).toBe(true);
+      const { push, go, places } = guestOver([tile(0, 0), tile(2, 0)]);
+      expect(go()).toBe(true);
       expect(places()).toBe('0,1 2,1');
       push.restoreItems();
       expect(places()).toBe('0,0 2,0');
     });
 
     it('leaves an item that went along where something else has put it since, as a swap', () => {
-      const { grid, push, places } = guestOver([tile(0, 0), tile(2, 0)]);
-      push.pushItems(push.fromNorth);
+      const { grid, push, go, places } = guestOver([tile(0, 0), tile(2, 0)]);
+      go();
       grid.grid[1].$item().x = 3;
       push.checkPushBack();
-      push.pushItems(push.fromNorth);
+      go();
       expect(places()).toBe('0,1 3,1');
     });
 
@@ -262,12 +297,12 @@ describe('GridsterPush', () => {
     });
 
     it('takes an item that was pushed since and came back along with its row again', () => {
-      const { grid, push, places } = guestOver([tile(0, 0), tile(2, 0)]);
-      push.pushItems(push.fromNorth);
+      const { grid, go, places } = guestOver([tile(0, 0), tile(2, 0)]);
+      go();
       expect(places()).toBe('0,1 2,1');
       // as after a push of its own that it came back from
       grid.grid[1].$item().y = 0;
-      push.pushItems(push.fromNorth);
+      go();
       expect(places()).toBe('0,1 2,1');
     });
 
@@ -286,16 +321,17 @@ describe('GridsterPush', () => {
       expect(seen[1]).toBe('0,2 0,4 2,2 2,3');
     });
 
-    it('gives an item that went along and is then pushed itself a way back to where it went', () => {
-      const { grid, push, places } = guestOver([tile(0, 0), tile(2, 0)]);
-      push.pushItems(push.fromNorth);
+    it('sends an item that went along and is then pushed itself home, once the item it went along with is', () => {
+      const { grid, push, go, places } = guestOver([tile(0, 0), tile(2, 0)]);
+      go();
       expect(places()).toBe('0,1 2,1');
       // the item from outside moves onto the one that went along
       const guest = (push as unknown as { gridsterItem: GridsterItem }).gridsterItem.$item();
       guest.x = 2;
       guest.y = 1;
-      expect(push.pushItems(push.fromNorth)).toBe(true);
-      expect(grid.grid[1].$item().y).toBe(2);
+      expect(go()).toBe(true);
+      // the first item is home, as the cells it left are free: the other one has nothing to go along with
+      expect(grid.grid[1].$item().y).toBe(0);
       guest.x = 3;
       guest.y = 7;
       push.checkPushBack();
@@ -328,9 +364,9 @@ describe('GridsterPush', () => {
     });
 
     it('leaves an item that a resize has made smaller', () => {
-      const { grid, push, places } = guestOver([tile(0, 0), tile(2, 0, 2)]);
+      const { grid, go, places } = guestOver([tile(0, 0), tile(2, 0, 2)]);
       grid.grid[1].$item().cols = 1;
-      push.pushItems(push.fromNorth);
+      go();
       expect(places()).toBe('0,1 2,0');
     });
 
@@ -361,16 +397,15 @@ describe('GridsterPush', () => {
       expect(seen[seen.length - 1]).toBe('1,0 0,3 3,3 4,0 3,1 4,6 2,0 0,6 0,1');
     });
 
-    it('saves no item on another when the app refuses the place one of them went along to', () => {
+    it('takes no item along to a place the app refuses, nor the one behind it', () => {
       const all = [tile(0, 0), tile(0, 1), tile(2, 1), tile(2, 2)];
       const seen = steps(all, 0, [[0, 1]], {
         pushLine: true,
         pushDirections: south,
         itemValidateCallback: item => !(item.x === 2 && item.y === 3)
       });
-      expect(seen[0]).toBe('0,1 0,2 2,2 2,3');
-      expect(new Set(seen[1].split(' ')).size).toBe(4);
-      expect(seen[1]).toBe('0,1 0,2 2,1 2,2');
+      // the lower one is not allowed a row down, so the one above it has no room either
+      expect(seen).toEqual(['0,1 0,2 2,1 2,2', '0,1 0,2 2,1 2,2']);
     });
 
     it('saves no item on another when one that went along is refused and its own place is taken', () => {
@@ -428,6 +463,7 @@ describe('GridsterPush', () => {
       first.$item().rows += 1;
       const pushed = push.pushItems(push.fromNorth);
       if (pushed) {
+        push.checkPushBack();
         push.setPushedItems();
       } else {
         first.$item().rows -= 1;
