@@ -190,6 +190,12 @@ export class Gridster implements OnInit, OnDestroy {
       }
       this.emptyCell.updateOptions();
       untracked(() => this.selection.updateOptions());
+      // for the app to style the layers that are not the focused one
+      if ($options.allowMultiLayer && $options.focusedLayerIndex !== null) {
+        this.renderer.addClass(this.el, 'gridster-layer-focused');
+      } else {
+        this.renderer.removeClass(this.el, 'gridster-layer-focused');
+      }
       this.columns = $options.minCols;
       this.rows = $options.minRows + $options.addEmptyRowsCount;
       this.setGridSize();

@@ -4,6 +4,7 @@ import { Gridster } from './gridster';
 import { DirTypes } from './gridsterConfig';
 import { DragOutDrop, GridsterDragOut, moveToGrid } from './gridsterDragOut';
 import { GridsterItem } from './gridsterItem';
+import type { GridsterItemConfig } from './gridsterItemConfig';
 import type { KeyboardInteraction } from './gridsterKeyboard';
 import { GridsterPush } from './gridsterPush';
 import { cancelScroll, pushedPointer, scroll, updateScrollPush } from './gridsterScroll';
@@ -77,6 +78,10 @@ export class GridsterDraggable implements KeyboardInteraction {
   /** the item outside its grid, see Draggable.dragOut */
   private out: GridsterDragOut | null = null;
   /** where the drop inserts the item, see Draggable.insertLine */
+  /** the other items of the group of the dragged item, with the cells and the pixels they started the drag at */
+  private followers: { item: GridsterItem; x: number; y: number; left: number; top: number }[] = [];
+  /** where the dragged item was drawn as the drag started */
+  private groupStart = { left: 0, top: 0 };
   private insert: { x: number; y: number; column: boolean } | null = null;
 
   constructor(
@@ -189,6 +194,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     this.insert = null;
     this.push = new GridsterPush(this.gridsterItem, true);
     this.swap = new GridsterSwap(this.gridsterItem);
+    this.startGroup();
     this.gridster.dragInProgress = true;
     this.gridster.updateGrid();
     this.path.push({
@@ -418,6 +424,87 @@ export class GridsterDraggable implements KeyboardInteraction {
   }
 
   /** the end of a drag, with the pointer or the keyboard, before it is kept or undone */
+  /** the other items of the group of the dragged item, see GridsterItemConfig.group */
+  private startGroup(): void {
+    // of the item of the app: the copy the grid works on has only what the grid uses
+    const group = this.gridsterItem.item().group;
+    this.followers = [];
+    if (group === undefined || group === null || this.gridster.$options().draggable.insertLine) {
+      return;
+    }
+    const moving = this.gridster.$options().draggable.movingClass !== false;
+    for (const item of this.gridster.grid) {
+      if (item !== this.gridsterItem && item.item().group === group) {
+        this.followers.push({ item, x: item.$item().x, y: item.$item().y, left: item.left - this.margin, top: item.top - this.margin });
+        if (moving) {
+          // they follow the pointer with no transition, as the dragged item does
+          item.renderer.addClass(item.el, 'gridster-item-moving');
+        }
+      }
+    }
+    this.groupStart = { left: this.left, top: this.top };
+  }
+
+  /**
+   * Whether the group has room where the dragged item is now: each of the others, moved by the same cells, is in
+   * the grid and on no item that is not of the group. They take those cells if so, out of the way of the push
+   * of the dragged item.
+   */
+  private placeGroup(): boolean {
+    if (!this.followers.length) {
+      return true;
+    }
+    const $item = this.gridsterItem.$item();
+    const dx = $item.x - this.startCell.x;
+    const dy = $item.y - this.startCell.y;
+    const members = new Set<GridsterItemConfig>([$item, ...this.followers.map(follower => follower.item.$item())]);
+    const places = this.followers.map(follower => ({ ...follower.item.$item(), x: follower.x + dx, y: follower.y + dy }));
+    for (const place of places) {
+      if (this.gridster.checkGridCollision(place)) {
+        return false;
+      }
+      for (const other of this.gridster.grid) {
+        if (!members.has(other.$item()) && this.gridster.checkCollisionTwoItems(other.$item(), place)) {
+          return false;
+        }
+      }
+    }
+    this.followers.forEach((follower, index) => {
+      follower.item.$item().x = places[index].x;
+      follower.item.$item().y = places[index].y;
+    });
+    return true;
+  }
+
+  /** the others of the group are drawn as far from their places as the dragged item is from its own */
+  private drawGroup(): void {
+    for (const follower of this.followers) {
+      this.gridster.gridRenderer.setCellPosition(
+        follower.item.renderer,
+        follower.item.el,
+        follower.left + this.left - this.groupStart.left,
+        follower.top + this.top - this.groupStart.top
+      );
+    }
+  }
+
+  /** the end of the drag for the others of the group: at the cells they have, or back where they were */
+  private endGroup(keep: boolean): void {
+    for (const follower of this.followers) {
+      const item = follower.item;
+      item.renderer.removeClass(item.el, 'gridster-item-moving');
+      if (!keep) {
+        item.$item().x = follower.x;
+        item.$item().y = follower.y;
+      }
+      item.setSize();
+      if (keep) {
+        item.checkItemChanges(item.$item(), item.item());
+      }
+    }
+    this.followers = [];
+  }
+
   private stopMoving(): void {
     this.gridsterItem.renderer.removeClass(this.gridsterItem.el, 'gridster-item-moving');
     if (this.setTransition) {
@@ -495,6 +582,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     this.positionX = this.positionXBackup = this.gridsterItem.$item().x;
     this.positionY = this.positionYBackup = this.gridsterItem.$item().y;
     this.gridsterItem.setSize();
+    this.endGroup(false);
     if (this.push) {
       this.push.restoreItems();
     }
@@ -541,6 +629,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     this.makeInsert();
     this.gridsterItem.setSize();
     this.gridsterItem.checkItemChanges(this.gridsterItem.$item(), this.gridsterItem.item());
+    this.endGroup(true);
     if (this.push) {
       this.push.setPushedItems();
     }
@@ -564,14 +653,15 @@ export class GridsterDraggable implements KeyboardInteraction {
     this.positionXBackup = $item.x;
     this.positionYBackup = $item.y;
     $item.x = this.positionX;
-    if (this.gridster.checkGridCollision($item)) {
+    if (this.gridster.checkGridCollision($item) || !this.placeGroup()) {
       $item.x = this.positionXBackup;
     }
     $item.y = this.positionY;
-    if (this.gridster.checkGridCollision($item)) {
+    if (this.gridster.checkGridCollision($item) || !this.placeGroup()) {
       $item.y = this.positionYBackup;
     }
     this.gridster.gridRenderer.setCellPosition(this.gridsterItem.renderer, this.gridsterItem.el, this.left, this.top);
+    const steps = this.path.length;
 
     if (this.gridster.$options().draggable.insertLine) {
       this.calculateInsert();
@@ -610,13 +700,22 @@ export class GridsterDraggable implements KeyboardInteraction {
           y: $item.y
         });
       }
+      if (!this.placeGroup()) {
+        // the item ended on other cells than asked, where the group has no room: back where it had
+        $item.x = this.positionXBackup;
+        $item.y = this.positionYBackup;
+        this.path.length = steps;
+        this.placeGroup();
+      }
       this.push.checkPushBack();
     } else {
       // reset the collision when you drag and drop on an adjacent cell that is not empty
       // and go back to the cell you were in from the beginning,
       // this is to prevent `dropOverItemsCallback'
       this.collision = false;
+      this.placeGroup();
     }
+    this.drawGroup();
     this.gridster.previewStyle(true);
   }
 

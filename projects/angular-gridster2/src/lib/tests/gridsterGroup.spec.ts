@@ -1,0 +1,253 @@
+import { Component, signal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+
+import { Gridster } from '../gridster';
+import { GridsterConfig, GridType } from '../gridsterConfig';
+import { GridsterItem } from '../gridsterItem';
+import { GridsterItemConfig } from '../gridsterItemConfig';
+
+@Component({
+  imports: [Gridster, GridsterItem],
+  template: `<gridster [options]="options()">
+    @for (item of items(); track item.id) {
+      <gridster-item [item]="item" />
+    }
+  </gridster>`
+})
+class LayersGrid {
+  changed: number[] = [];
+  options = signal<GridsterConfig>({
+    gridType: GridType.Fixed,
+    fixedColWidth: 100,
+    fixedRowHeight: 100,
+    margin: 0,
+    mobileBreakpoint: 0,
+    minCols: 6,
+    maxCols: 6,
+    minRows: 4,
+    maxRows: 4,
+    pushItems: true,
+    swap: false,
+    draggable: { enabled: true, keyboard: true },
+    itemChangeCallback: item => this.changed.push(item['id'])
+  });
+  items = signal<GridsterItemConfig[]>([]);
+}
+
+let fixture: ComponentFixture<LayersGrid>;
+let host: LayersGrid;
+let grid: Gridster;
+
+function setup(items: GridsterItemConfig[], options: GridsterConfig = {}): void {
+  fixture = TestBed.createComponent(LayersGrid);
+  host = fixture.componentInstance;
+  host.items.set(items);
+  host.options.update(own => ({ ...own, ...options, draggable: { ...own.draggable, ...options.draggable } }));
+  fixture.detectChanges();
+  grid = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
+  grid.api.calculateLayout();
+  fixture.detectChanges();
+}
+
+const component = (id: number): GridsterItem => grid.grid.find(item => item.item()['id'] === id)!;
+
+function key(id: number, name: string): void {
+  component(id).el.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+  fixture.detectChanges();
+}
+
+/** where the grid shows each item, during a drag too */
+const shown = (): string =>
+  grid.grid
+    .map(item => `${item.item()['id']}:${item.$item().x},${item.$item().y}`)
+    .sort()
+    .join(' ');
+/** where the items of the app are */
+const saved = (): string =>
+  host
+    .items()
+    .map(item => `${item['id']}:${item.x},${item.y}`)
+    .sort()
+    .join(' ');
+
+describe('items of a group (#710)', () => {
+  const pair = (): GridsterItemConfig[] => [
+    { id: 1, x: 0, y: 0, cols: 1, rows: 1, group: 'a' },
+    { id: 2, x: 1, y: 0, cols: 1, rows: 1, group: 'a' },
+    { id: 3, x: 0, y: 2, cols: 1, rows: 1 }
+  ];
+
+  it('move together by the same cells, and are saved on the drop', () => {
+    setup(pair());
+    key(1, ' ');
+    key(1, 'ArrowRight');
+    key(1, 'ArrowDown');
+    expect(shown()).toBe('1:1,1 2:2,1 3:0,2');
+    // nothing is written before the drop
+    expect(saved()).toBe('1:0,0 2:1,0 3:0,2');
+    expect(component(2).el.classList.contains('gridster-item-moving')).toBe(true);
+    key(1, ' ');
+    expect(saved()).toBe('1:1,1 2:2,1 3:0,2');
+    expect(host.changed.sort()).toEqual([1, 2]);
+    expect(component(2).el.classList.contains('gridster-item-moving')).toBe(false);
+  });
+
+  it('go back together when the drag is cancelled', () => {
+    setup(pair());
+    key(2, ' ');
+    key(2, 'ArrowDown');
+    expect(shown()).toBe('1:0,1 2:1,1 3:0,2');
+    key(2, 'Escape');
+    expect(shown()).toBe('1:0,0 2:1,0 3:0,2');
+    expect(saved()).toBe('1:0,0 2:1,0 3:0,2');
+    expect(host.changed).toEqual([]);
+  });
+
+  it('stay in the grid: the dragged item stops where another of the group would leave it', () => {
+    setup(pair());
+    // item 2 is right of item 1: item 1 cannot go left, and 5 columns right is the edge for item 2
+    key(1, ' ');
+    for (let i = 0; i < 6; i++) {
+      key(1, 'ArrowRight');
+    }
+    expect(shown()).toBe('1:4,0 2:5,0 3:0,2');
+    key(1, ' ');
+    expect(saved()).toBe('1:4,0 2:5,0 3:0,2');
+  });
+
+  it('stop at an item that is not of the group and in the way of one that is not dragged', () => {
+    setup([
+      { id: 1, x: 0, y: 0, cols: 1, rows: 1, group: 'a' },
+      { id: 2, x: 0, y: 1, cols: 1, rows: 1, group: 'a' },
+      // right of item 2, and it cannot be pushed
+      { id: 3, x: 1, y: 1, cols: 1, rows: 1, dragEnabled: false }
+    ]);
+    key(1, ' ');
+    key(1, 'ArrowRight');
+    expect(shown()).toBe('1:0,0 2:0,1 3:1,1');
+    key(1, 'ArrowDown');
+    expect(shown()).toBe('1:0,1 2:0,2 3:1,1');
+    key(1, ' ');
+  });
+
+  it('are not pushed by the item of their group that is dragged, which pushes the others', () => {
+    setup([
+      { id: 1, x: 0, y: 0, cols: 1, rows: 1, group: 'a' },
+      { id: 2, x: 0, y: 1, cols: 1, rows: 1, group: 'a' },
+      { id: 3, x: 1, y: 0, cols: 1, rows: 1 }
+    ]);
+    key(1, ' ');
+    key(1, 'ArrowRight');
+    const three = component(3).$item();
+    expect(component(1).$item().x).toBe(1);
+    expect(component(2).$item()).toMatchObject({ x: 1, y: 1 });
+    expect(three.x !== 1 || three.y !== 0).toBe(true);
+    expect(grid.checkCollision(three)).toBe(false);
+    key(1, ' ');
+  });
+
+  it('can be one above the other on layers', () => {
+    setup(
+      [
+        { id: 1, x: 0, y: 0, cols: 2, rows: 2, group: 'a', layerIndex: 0 },
+        { id: 2, x: 0, y: 0, cols: 1, rows: 1, group: 'a', layerIndex: 1 }
+      ],
+      { allowMultiLayer: true }
+    );
+    key(2, ' ');
+    key(2, 'ArrowRight');
+    key(2, 'ArrowRight');
+    key(2, ' ');
+    expect(saved()).toBe('1:2,0 2:2,0');
+  });
+
+  it('do not move with an item of another group, or of none', () => {
+    setup([
+      { id: 1, x: 0, y: 0, cols: 1, rows: 1, group: 'a' },
+      { id: 2, x: 0, y: 2, cols: 1, rows: 1, group: 'b' },
+      { id: 3, x: 3, y: 3, cols: 1, rows: 1 }
+    ]);
+    key(1, ' ');
+    key(1, 'ArrowRight');
+    key(1, ' ');
+    expect(saved()).toBe('1:1,0 2:0,2 3:3,3');
+    key(3, ' ');
+    key(3, 'ArrowLeft');
+    key(3, ' ');
+    expect(saved()).toBe('1:1,0 2:0,2 3:2,3');
+  });
+
+  it('do not move together with insertLine', () => {
+    setup(pair(), { draggable: { insertLine: true } });
+    key(1, ' ');
+    key(1, 'ArrowDown');
+    key(1, ' ');
+    expect(saved()).toBe('1:0,1 2:1,0 3:0,2');
+  });
+});
+
+describe('the focused layer (#763)', () => {
+  const layers = (): GridsterItemConfig[] => [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 2, layerIndex: 0 },
+    { id: 2, x: 0, y: 0, cols: 2, rows: 2, layerIndex: 1 },
+    { id: 3, x: 0, y: 0, cols: 2, rows: 2, layerIndex: 2 },
+    // on the default layer
+    { id: 4, x: 3, y: 0, cols: 1, rows: 1 }
+  ];
+  const z = (id: number): number => Number(component(id).el.style.zIndex);
+  const focused = (): number[] =>
+    grid.grid
+      .filter(item => item.el.classList.contains('gridster-item-layer-focused'))
+      .map(item => item.item()['id'] as number)
+      .sort();
+
+  it('stacks the layers by their index with no layer focused', () => {
+    setup(layers(), { allowMultiLayer: true });
+    expect(z(1)).toBeLessThan(z(2));
+    expect(z(2)).toBeLessThan(z(3));
+    expect(focused()).toEqual([]);
+    expect(grid.el.classList.contains('gridster-layer-focused')).toBe(false);
+  });
+
+  it('shows the items of the focused layer above all the others, and marks them', () => {
+    setup(layers(), { allowMultiLayer: true, focusedLayerIndex: 0 });
+    expect(z(1)).toBeGreaterThan(z(3));
+    expect(z(1)).toBeGreaterThan(z(2));
+    // the others keep their order
+    expect(z(2)).toBeLessThan(z(3));
+    expect(focused()).toEqual([1, 4]);
+    expect(grid.el.classList.contains('gridster-layer-focused')).toBe(true);
+  });
+
+  it('follows a change of the option, and of the layer of an item', () => {
+    setup(layers(), { allowMultiLayer: true, focusedLayerIndex: 1 });
+    expect(focused()).toEqual([2]);
+    host.options.update(own => ({ ...own, focusedLayerIndex: 2 }));
+    fixture.detectChanges();
+    expect(focused()).toEqual([3]);
+    expect(z(3)).toBeGreaterThan(z(2));
+    component(1).bringToFront(2);
+    fixture.detectChanges();
+    expect(focused()).toEqual([1, 3]);
+    host.options.update(own => ({ ...own, focusedLayerIndex: null }));
+    fixture.detectChanges();
+    expect(focused()).toEqual([]);
+    expect(grid.el.classList.contains('gridster-layer-focused')).toBe(false);
+  });
+
+  it('keeps an item that is dragged above the rest of the focused layer, and below nothing', () => {
+    setup(layers(), { allowMultiLayer: true, focusedLayerIndex: 0 });
+    const rest = z(1);
+    key(1, ' ');
+    expect(z(1)).toBe(rest + 1);
+    key(1, 'Escape');
+    expect(z(1)).toBe(rest);
+  });
+
+  it('does nothing without allowMultiLayer', () => {
+    setup(layers(), { focusedLayerIndex: 0 });
+    expect(focused()).toEqual([]);
+    expect(grid.el.classList.contains('gridster-layer-focused')).toBe(false);
+  });
+});

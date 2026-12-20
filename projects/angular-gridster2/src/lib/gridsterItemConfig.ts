@@ -25,6 +25,14 @@ export type GridsterItemConfig = {
   rows: number;
   cols: number;
   layerIndex?: number;
+  /**
+   * The items with the same group move together: a drag of one of them, with the pointer or the keyboard, moves
+   * the others by the same cells. The group moves where there is room for all of it: the dragged item pushes
+   * the items in its way (pushItems), the others of the group need free cells. With layers (allowMultiLayer), the
+   * items of a group can be one above the other. Not with draggable.insertLine, and not for an item dragged out
+   * of its grid.
+   */
+  group?: string | number;
   initCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem) => void;
   dragEnabled?: boolean;
   /**

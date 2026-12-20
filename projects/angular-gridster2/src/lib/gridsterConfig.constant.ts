@@ -22,6 +22,7 @@ export const GridsterConfigService: GridsterConfig = {
   defaultLayerIndex: 0,
   maxLayerIndex: 2,
   baseLayerIndex: 1,
+  focusedLayerIndex: null, // with allowMultiLayer: the layer whose items show above all the others; none with null
   minCols: 1, // minimum amount of columns in the grid
   maxCols: 100, // maximum amount of columns in the grid
   minRows: 1, // minimum amount of rows in the grid

@@ -295,6 +295,17 @@ export class Workbench {
   use(preset: Preset): void {
     this.changed.set({ ...preset.values });
     this.two.set(!!preset.two);
+    if (preset.layers) {
+      // a card of three items on three layers, which is one group, and an item of its own on the lowest layer
+      this.first.set([
+        { id: 1, x: 0, y: 0, cols: 3, rows: 2, layerIndex: 0, group: 1, label: 'Layer 0, group 1' },
+        { id: 2, x: 0, y: 0, cols: 2, rows: 1, layerIndex: 1, group: 1, label: 'Layer 1, group 1' },
+        { id: 3, x: 2, y: 1, cols: 1, rows: 1, layerIndex: 2, group: 1, label: 'Layer 2, group 1' },
+        { id: 4, x: 4, y: 0, cols: 2, rows: 2, layerIndex: 0, label: 'Layer 0' },
+        { id: 5, x: 5, y: 1, cols: 1, rows: 1, layerIndex: 1, label: 'Layer 1' }
+      ]);
+      this.nextId = 6;
+    }
     this.link();
     this.openChanged();
     this.say(`${preset.name} loaded`);

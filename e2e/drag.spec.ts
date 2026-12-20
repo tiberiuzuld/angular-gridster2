@@ -1,5 +1,5 @@
 import { test } from '@playwright/test';
-import { check, fixedGrid, grid, item, items, overlaps, press, Rect, setup } from './helpers';
+import { check, fixedGrid, grid, item, items, overlaps, press, Rect, setup, settled } from './helpers';
 
 test('basic drag, and a second drag in the opposite direction (#997 resets the last pointer position)', async ({ page }) => {
   await setup(page, fixedGrid(), [
@@ -646,4 +646,86 @@ test('#930: with insertLine an item dragged in from the side is inserted before 
     after.map(i => [i.id, i.y])
   );
   check('with no overlap', !overlaps(after).length, overlaps(after));
+});
+
+test('#710: the items of a group follow the one that is dragged, and stop with it where one of them has no room', async ({ page }) => {
+  await setup(page, fixedGrid({ pushItems: true, draggable: { enabled: true, delayStart: 0, ignoreContent: false } }), [
+    { id: 1, x: 0, y: 0, cols: 1, rows: 1, group: 'a' },
+    { id: 2, x: 1, y: 1, cols: 1, rows: 1, group: 'a' },
+    { id: 3, x: 0, y: 3, cols: 1, rows: 1 }
+  ]);
+  const places = async () =>
+    (await items(page))
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map(i => `${i.id}:${i.x},${i.y}`)
+      .join(' ');
+  const one = await item(page, 1);
+  const two = await item(page, 2);
+  const cellWidth = two.rect.left - one.rect.left;
+
+  // two cells to the right, and a part of a cell more
+  const p = await press(page, 1);
+  await page.mouse.move(p.x + 2 * cellWidth + 30, p.y, { steps: 10 });
+  await page.waitForTimeout(100);
+  const mid1 = await item(page, 1);
+  const mid2 = await item(page, 2);
+  check(
+    'during the drag the other item of the group is as far from its place as the dragged one',
+    Math.abs(mid2.rect.left - two.rect.left - (mid1.rect.left - one.rect.left)) < 1.5,
+    {
+      one: mid1.rect.left - one.rect.left,
+      two: mid2.rect.left - two.rect.left
+    }
+  );
+  check('and it is under no transition', mid2.moving, mid2);
+  check('the item that is not of the group stays', (await places()).includes('3:0,3'), await places());
+  await page.mouse.up();
+  await settled(page);
+  check('the drop moves both by two cells', (await places()) === '1:2,0 2:3,1 3:0,3', await places());
+  check('with no overlap', !overlaps(await items(page)).length, overlaps(await items(page)));
+
+  // back to the left edge and past it: item 1 is the one at the edge
+  const q = await press(page, 2);
+  await page.mouse.move(q.x - 5 * cellWidth, q.y, { steps: 12 });
+  await page.waitForTimeout(100);
+  await page.mouse.up();
+  await settled(page);
+  check('the group stops where its first item is at the edge of the grid', (await places()) === '1:0,0 2:1,1 3:0,3', await places());
+});
+
+test('#763: the items of the focused layer are above the others, where a press reaches them', async ({ page }) => {
+  const options = (focusedLayerIndex: number | null) =>
+    fixedGrid({ allowMultiLayer: true, focusedLayerIndex, draggable: { enabled: true, delayStart: 0, ignoreContent: false } });
+  const stack = [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 2, layerIndex: 0 },
+    { id: 2, x: 0, y: 0, cols: 2, rows: 2, layerIndex: 1 },
+    { id: 3, x: 0, y: 0, cols: 2, rows: 2, layerIndex: 2 }
+  ];
+  /** the item that is on top at the middle of the stack */
+  const onTop = async () => {
+    const it = await item(page, 1);
+    return page.evaluate(([x, y]) => ng.getComponent(document.elementFromPoint(x, y)!.closest('gridster-item')!).item().id as number, [
+      it.rect.left + it.rect.width / 2,
+      it.rect.top + it.rect.height / 2
+    ] as const);
+  };
+  await setup(page, options(null), stack);
+  check('with no layer focused the highest layer is on top', (await onTop()) === 3, await onTop());
+  for (const layer of [0, 1, 2]) {
+    await setup(page, options(layer), stack);
+    check(`layer ${layer} focused: its item is on top`, (await onTop()) === layer + 1, await onTop());
+  }
+  // the item under the two others is the one a drag takes
+  await setup(page, options(0), stack);
+  const p = await press(page, 1, 60, 60);
+  await page.mouse.move(p.x + 320, p.y, { steps: 10 });
+  await page.mouse.up();
+  await settled(page);
+  const after = await items(page);
+  check(
+    'a drag on the stack moves the item of the focused layer',
+    after.find(i => i.id === 1)!.x > 0 && after.find(i => i.id === 2)!.x === 0 && after.find(i => i.id === 3)!.x === 0,
+    after.map(i => [i.id, i.x])
+  );
 });

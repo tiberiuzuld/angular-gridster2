@@ -33,7 +33,8 @@ import { GridsterUtils } from './gridsterUtils';
   encapsulation: ViewEncapsulation.None,
   host: {
     '[style.z-index]': `zIndex()`,
-    '[class.gridster-item-selected]': `isSelected()`
+    '[class.gridster-item-selected]': `isSelected()`,
+    '[class.gridster-item-layer-focused]': `isLayerFocused()`
   }
 })
 export class GridsterItem implements OnInit, OnDestroy {
@@ -118,8 +119,17 @@ export class GridsterItem implements OnInit, OnDestroy {
     this.layerVersion();
     // every layer takes two z-index steps: one for its items at rest and one for the item being moved,
     // so a moving item is above the rest of its own layer and still below the layer above it
-    const base = this.getLayerIndex() * 2 + this.gridster.$options().baseLayerIndex;
+    // the focused layer is one above the highest there is
+    const layer = this.isLayerFocused() ? this.gridster.$options().maxLayerIndex + 1 : this.getLayerIndex();
+    const base = layer * 2 + this.gridster.$options().baseLayerIndex;
     return this.isMoving() || this.isResizing() ? base + 1 : base;
+  });
+
+  /** the item is on the layer that shows above the others, see focusedLayerIndex */
+  isLayerFocused = computed(() => {
+    this.layerVersion();
+    const $options = this.gridster.$options();
+    return $options.allowMultiLayer && $options.focusedLayerIndex !== null && this.getLayerIndex() === $options.focusedLayerIndex;
   });
 
   constructor() {

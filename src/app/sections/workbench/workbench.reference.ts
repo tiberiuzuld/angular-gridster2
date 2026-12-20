@@ -32,6 +32,11 @@ export const itemFields: ItemField[] = [
     key: 'layerIndex',
     help: 'The layer of the item, with the grid option allowMultiLayer; the grid option defaultLayerIndex when not set.',
     kind: 'optional'
+  },
+  {
+    key: 'group',
+    help: 'The items with the same group move together: a drag of one moves the others by the same cells, where there is room for all of them. With layers they can be one above the other.',
+    kind: 'optional'
   }
 ];
 

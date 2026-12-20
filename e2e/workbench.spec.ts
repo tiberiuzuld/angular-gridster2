@@ -55,7 +55,7 @@ test('the inspector has every option of the config, and the callbacks list the r
   const unset = ['draggable.axis', 'keyboardAnnouncement'];
   const unknown = [...shown, ...result.callbacks].filter(path => !result.leaves.includes(path) && !unset.includes(path));
   check('and the page has no option the grid does not have', !unknown.length, unknown);
-  check('with all of them there', shown.length === 95 && result.callbacks.length === 22, [shown.length, result.callbacks.length]);
+  check('with all of them there', shown.length === 96 && result.callbacks.length === 22, [shown.length, result.callbacks.length]);
 });
 
 // in parts that run side by side: each one sets every fourth option
@@ -117,7 +117,7 @@ for (let part = 0; part < PARTS; part++) {
         failed.push({ path, reset: back, before });
       }
     }
-    check(`all ${paths.length} of the ${all.length} options work`, !failed.length && all.length === 95 && paths.length > 20, failed.slice(0, 12));
+    check(`all ${paths.length} of the ${all.length} options work`, !failed.length && all.length === 96 && paths.length > 20, failed.slice(0, 12));
     check('with no error on the page', !errors.length, errors.slice(0, 5));
   });
 }
@@ -199,7 +199,7 @@ test('a drag is logged in the callbacks, an item takes its own settings, and eve
   await page.getByRole('tab', { name: 'Items', exact: true }).click();
   await page.getByRole('button', { name: 'Settings of item 4' }).click();
   await page.getByRole('heading', { name: 'Settings of item 4' }).waitFor();
-  check('every setting of an item is described', (await page.locator('.wb-field').count()) === 18, await page.locator('.wb-field').count());
+  check('every setting of an item is described', (await page.locator('.wb-field').count()) === 19, await page.locator('.wb-field').count());
   await page.locator('[id="item-dragEnabled"]').selectOption('false');
   await page.locator('[id="item-layerIndex"]').fill('2');
   await page.locator('[id="item-layerIndex"]').blur();

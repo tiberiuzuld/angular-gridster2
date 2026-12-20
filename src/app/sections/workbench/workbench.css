@@ -251,6 +251,11 @@ gridster-item:hover .wb-item-remove,
   opacity: 1;
 }
 
+/* with a focused layer, the others are faded */
+.wb-mat gridster.gridster-layer-focused gridster-item:not(.gridster-item-layer-focused) {
+  opacity: 0.45;
+}
+
 /* a text of its own on an item: it can be selected */
 .wb-item-label {
   user-select: text;

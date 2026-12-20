@@ -91,6 +91,12 @@ export type GridsterConfig = {
   defaultLayerIndex?: number;
   maxLayerIndex?: number;
   baseLayerIndex?: number;
+  /**
+   * With allowMultiLayer: the items of this layer show above the items of every other layer, whatever its own
+   * index, so a layer under others can be worked on. Its items have the class gridster-item-layer-focused, and the
+   * grid the class gridster-layer-focused, for the app to style the rest, as by fading it. No layer with null.
+   */
+  focusedLayerIndex?: number | null;
   minCols?: number;
   maxCols?: number;
   minRows?: number;

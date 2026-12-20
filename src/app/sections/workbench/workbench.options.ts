@@ -415,6 +415,14 @@ export const groups: Group[] = [
         help: 'Z-index of the lowest layer. An item gets the z-index baseLayerIndex + 2 * layerIndex, and one more while it is dragged or resized, so it stays below the layer above',
         kind: 'number',
         min: 0
+      },
+      {
+        path: 'focusedLayerIndex',
+        label: 'Focused layer index',
+        help: 'With allowMultiLayer: the items of this layer show above the items of every other layer, so a layer under others can be worked on. Its items have the class gridster-item-layer-focused and the grid the class gridster-layer-focused, for the app to style the rest: this page fades it. No layer when empty',
+        kind: 'number',
+        optional: true,
+        min: 0
       }
     ]
   },
@@ -529,6 +537,8 @@ export interface Preset {
   values: Record<string, Value>;
   /** with a second grid next to the first */
   two?: boolean;
+  /** with items on layers, in groups */
+  layers?: boolean;
 }
 
 /** named by what is being built: each is a set of options that differ from the defaults */
@@ -581,6 +591,12 @@ export const presets: Preset[] = [
       mobileBreakpoint: 0,
       displayGrid: DisplayGrid.Always
     }
+  },
+  {
+    name: 'Layers',
+    about: 'Items one above the other, in groups that move together; one layer is brought to the top.',
+    layers: true,
+    values: { 'draggable.enabled': true, 'resizable.enabled': true, allowMultiLayer: true, focusedLayerIndex: 1, displayGrid: DisplayGrid.Always }
   },
   { name: 'Read only', about: 'The library defaults: a layout that cannot be changed.', values: {} }
 ];
