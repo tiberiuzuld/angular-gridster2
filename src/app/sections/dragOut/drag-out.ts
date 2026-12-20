@@ -1,15 +1,13 @@
 import { Component, ViewEncapsulation } from '@angular/core';
-import { MatButton } from '@angular/material/button';
 import { MatIcon } from '@angular/material/icon';
 
 import { DisplayGrid, Gridster, GridsterConfig, GridsterItem, GridsterItemConfig, GridType } from 'angular-gridster2';
-import { MarkdownComponent } from 'ngx-markdown';
 
 @Component({
   selector: 'app-drag-out',
   templateUrl: './drag-out.html',
   encapsulation: ViewEncapsulation.None,
-  imports: [MarkdownComponent, Gridster, GridsterItem, MatButton, MatIcon]
+  imports: [Gridster, GridsterItem, MatIcon]
 })
 export class DragOut {
   first: GridsterItemConfig[] = [

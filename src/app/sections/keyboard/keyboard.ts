@@ -1,11 +1,8 @@
 import { Component, ViewEncapsulation, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { MatButton } from '@angular/material/button';
 import { MatCheckbox } from '@angular/material/checkbox';
-import { MatIcon } from '@angular/material/icon';
 
 import { DisplayGrid, Gridster, GridsterConfig, GridsterItem, GridsterItemConfig, GridType, KeyboardAction } from 'angular-gridster2';
-import { MarkdownComponent } from 'ngx-markdown';
 
 const said: Record<KeyboardAction, string> = {
   grab: 'grabbed at',
@@ -22,7 +19,7 @@ const said: Record<KeyboardAction, string> = {
   selector: 'app-keyboard',
   templateUrl: './keyboard.html',
   encapsulation: ViewEncapsulation.None,
-  imports: [FormsModule, MarkdownComponent, Gridster, GridsterItem, MatButton, MatIcon, MatCheckbox]
+  imports: [FormsModule, Gridster, GridsterItem, MatCheckbox]
 })
 export class Keyboard {
   /** what the screen reader was told last */

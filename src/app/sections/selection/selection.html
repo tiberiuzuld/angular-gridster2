@@ -1,15 +1,3 @@
-<div class="options">
-  <a
-    mat-raised-button
-    href="https://github.com/tiberiuzuld/angular-gridster2/tree/master/src/app/sections/selection"
-    target="_blank"
-    class="source-code-button"
-  >
-    <mat-icon>open_in_new</mat-icon>
-    Source
-  </a>
-  <markdown [src]="'assets/selection.md'"></markdown>
-</div>
 @if (options.selectable) {
   <div class="options-header">
     <mat-checkbox [(ngModel)]="options.selectable.enabled" (ngModelChange)="changedOptions()"> Select Items </mat-checkbox>

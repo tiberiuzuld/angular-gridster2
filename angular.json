@@ -4,9 +4,7 @@
   "cli": {
     "packageManager": "npm",
     "analytics": "43f0cc4d-52e0-4bb5-a18d-b0bb569a75d1",
-    "schematicCollections": [
-      "angular-eslint"
-    ]
+    "schematicCollections": ["angular-eslint"]
   },
   "newProjectRoot": "projects",
   "projects": {
@@ -28,15 +26,13 @@
             "index": "src/index.html",
             "tsConfig": "tsconfig.app.json",
             "assets": [
-              "src/assets"
+              {
+                "glob": "favicon.ico",
+                "input": "src"
+              }
             ],
-            "styles": [
-              "src/styles.scss",
-              "src/theme.scss"
-            ],
-            "scripts": [
-              "node_modules/marked/lib/marked.umd.js"
-            ],
+            "styles": ["src/styles.scss", "src/theme.scss"],
+            "scripts": [],
             "browser": "src/main.ts"
           },
           "configurations": {
@@ -50,8 +46,8 @@
                 },
                 {
                   "type": "anyComponentStyle",
-                  "maximumWarning": "4kB",
-                  "maximumError": "8kB"
+                  "maximumWarning": "12kB",
+                  "maximumError": "16kB"
                 }
               ],
               "outputHashing": "all"
@@ -92,10 +88,7 @@
         "lint": {
           "builder": "@angular-eslint/builder:lint",
           "options": {
-            "lintFilePatterns": [
-              "src/**/*.ts",
-              "src/**/*.html"
-            ]
+            "lintFilePatterns": ["src/**/*.ts", "src/**/*.html"]
           }
         }
       }
@@ -127,10 +120,7 @@
         "lint": {
           "builder": "@angular-eslint/builder:lint",
           "options": {
-            "lintFilePatterns": [
-              "projects/angular-gridster2/**/*.ts",
-              "projects/angular-gridster2/**/*.html"
-            ],
+            "lintFilePatterns": ["projects/angular-gridster2/**/*.ts", "projects/angular-gridster2/**/*.html"],
             "eslintConfig": "projects/angular-gridster2/eslint.config.js"
           }
         }

@@ -54,8 +54,6 @@
     "@angular/material": "22.3.4",
     "@angular/platform-browser": "22.3.4",
     "@angular/router": "22.3.4",
-    "marked": "18.4.2",
-    "ngx-markdown": "22.1.1",
     "rxjs": "7.8.2",
     "tslib": "2.9.1"
   },

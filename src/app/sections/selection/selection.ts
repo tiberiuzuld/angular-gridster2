@@ -2,16 +2,14 @@ import { Component, ViewEncapsulation, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButton } from '@angular/material/button';
 import { MatCheckbox } from '@angular/material/checkbox';
-import { MatIcon } from '@angular/material/icon';
 
 import { DisplayGrid, Gridster, GridsterConfig, GridsterItem, GridsterItemConfig, GridType } from 'angular-gridster2';
-import { MarkdownComponent } from 'ngx-markdown';
 
 @Component({
   selector: 'app-selection',
   templateUrl: './selection.html',
   encapsulation: ViewEncapsulation.None,
-  imports: [FormsModule, MarkdownComponent, Gridster, GridsterItem, MatButton, MatIcon, MatCheckbox]
+  imports: [FormsModule, Gridster, GridsterItem, MatButton, MatCheckbox]
 })
 export class Selection {
   private readonly grid = viewChild.required(Gridster);

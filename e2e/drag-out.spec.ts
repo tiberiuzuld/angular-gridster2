@@ -13,7 +13,11 @@ interface Place {
 async function open(page: Page): Promise<void> {
   await page.goto('dragOut', { waitUntil: 'load' });
   await page.waitForSelector('gridster-item');
-  await page.evaluate(() => document.querySelector('.drag-out')!.scrollIntoView({ block: 'center' }));
+  await page.evaluate(() => {
+    // room above the grids, in the window: an item is dropped there, where there is no grid
+    (document.querySelector('.drag-out') as HTMLElement).style.marginTop = '120px';
+    document.querySelector('.drag-out')!.scrollIntoView({ block: 'center' });
+  });
   await page.waitForTimeout(700);
 }
 
