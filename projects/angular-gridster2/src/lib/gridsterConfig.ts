@@ -1,3 +1,5 @@
+import type { WritableSignal } from '@angular/core';
+
 import { Gridster } from './gridster';
 import { GridsterItem } from './gridsterItem';
 import { GridsterItemConfig, GridsterItemPlace, ResizableHandles } from './gridsterItemConfig';
@@ -66,6 +68,10 @@ export type GridsterApi = {
   getFirstPossiblePosition: (item: GridsterItemConfig) => GridsterItemConfig;
   getLastPossiblePosition: (item: GridsterItemConfig) => GridsterItemConfig;
   getItemComponent: (item: GridsterItemConfig) => GridsterItem | undefined;
+  /** the selected items, in the order they were selected, see Selectable */
+  getSelectedItems: () => GridsterItemConfig[];
+  /** selects these items and no other; none with an empty list */
+  setSelectedItems: (items: GridsterItemConfig[]) => void;
 };
 
 export type GridsterConfig = {
@@ -130,8 +136,27 @@ export type GridsterConfig = {
   itemInitCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem) => void;
   itemRemovedCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem) => void;
   itemValidateCallback?: (item: GridsterItemConfig) => boolean;
+  /**
+   * the grid takes items dragged out of other grids (Draggable.dragOut): all of them, or the ones the function
+   * says yes to, asked once in a drag
+   */
+  acceptItems?: boolean | ((item: GridsterItemConfig, from: Gridster) => boolean);
+  /**
+   * The list of items the app renders in this grid: an array, or a signal of one. When the grid an item is
+   * dragged out of and the grid it is dropped on both give theirs, the grids move the item from one list to the
+   * other, at its new place, with nothing else to do for the app. An array is changed in place; a signal gets a
+   * new array.
+   */
+  items?: GridsterItemConfig[] | WritableSignal<GridsterItemConfig[]>;
+  /**
+   * an item dragged out of another grid was dropped on this one, at the place given. With no items list on both
+   * grids the app moves the item here: out of the list of the grid it came from, into the list of this one, at
+   * that place. With the lists it is moved already
+   */
+  itemDropCallback?: (item: GridsterItemConfig, place: GridsterItemPlace, from: Gridster, to: Gridster) => void;
   draggable?: Draggable;
   resizable?: Resizable;
+  selectable?: Selectable;
   swap?: boolean;
   swapWhileDragging?: boolean;
   pushItems?: boolean;
@@ -191,6 +216,25 @@ export type Draggable = DragBase & {
    * goes there
    */
   dropOverItemsCallback?: (source: GridsterItemConfig, target: GridsterItemConfig, grid?: Gridster) => void;
+  /**
+   * An item can be dragged out of the grid with the pointer. Over another grid that takes items (acceptItems)
+   * that grid shows the cells the item would get and pushes its own items out of the way (pushItems), and a
+   * drop there moves the item to it (items, itemDropCallback). A drop anywhere else calls dropOutsideCallback. The item is fixed to the window while it is outside: not for a grid inside
+   * an element with a transform, or with the scale option.
+   */
+  dragOut?: boolean;
+  /**
+   * an item dragged out of the grid (dragOut) was dropped where no grid takes it, as on a toolbar or a bin: the
+   * event is the mouseup or touchend of the drop. The item goes back to its place unless the app takes it away
+   */
+  dropOutsideCallback?: (item: GridsterItemConfig, itemComponent: GridsterItem, event: MouseEvent) => void;
+  /**
+   * The other items stay where they are during a drag. Over another item, a line on one side of it shows
+   * where the dragged item goes on the drop, on the side it is dragged in from: above or below it, where the
+   * items then move down, or before or after it, where they move to the end of the row; pushDirections south
+   * and east say which of the two the grid has. In place of pushItems, swap and dropOverItems for a drag
+   */
+  insertLine?: boolean;
   /** the item moves only across ('x') or only up and down ('y'); both when undefined */
   axis?: 'x' | 'y';
   /** the class gridster-item-moving on the dragged item; without it a large item has no style to calculate again for its content */
@@ -208,6 +252,23 @@ export type Resizable = DragBase & {
   keyboard?: boolean;
 };
 
+/**
+ * A press on an item selects it, and a press on the grid itself selects none. With Ctrl or Cmd the press adds
+ * the item to the selection or takes it out, with Shift it selects the items from the last one pressed up to
+ * it, in the order of the grid. A selected item has the class gridster-item-selected.
+ *
+ * The items take the focus, and Space or Enter on a focused item do what a press on it does, with the same
+ * modifiers; Escape selects none, and Ctrl or Cmd with A selects all. Where the keyboard also moves or resizes
+ * the items, Space or Enter grab the item they select, and Shift with them resizes it and does not select up to it.
+ */
+export interface Selectable {
+  enabled?: boolean;
+  /** more than one item can be selected, with Ctrl, Cmd or Shift */
+  multiple?: boolean;
+  /** the selection changed: the selected items, in the order they were selected */
+  change?: (selected: GridsterItemConfig[], grid: Gridster) => void;
+}
+
 export type PushDirections = {
   north: boolean;
   east: boolean;
@@ -218,4 +279,5 @@ export type PushDirections = {
 export type GridsterConfigStrict = Required<GridsterConfig> & {
   draggable: Required<Draggable>;
   resizable: Required<Resizable>;
+  selectable: Required<Selectable>;
 };

@@ -77,6 +77,9 @@ export const GridsterConfigService: GridsterConfig = {
   emptyCellDragMaxRows: 50, // limit empty cell drag max rows
   // Arguments: event, gridsterItem{x, y, rows: defaultItemRows, cols: defaultItemCols}
   ignoreMarginInRow: false, // fixedRowHeight and fixedColWidth are the whole cell, gap included: an item is rows * fixedRowHeight - margin high (see #162, #224, #977)
+  acceptItems: false, // take items dragged out of other grids (draggable.dragOut): true, or a function(item, fromGrid) that says which
+  items: undefined, // the list of items rendered in the grid, array or signal: grids that both give it move a dropped item between their lists
+  itemDropCallback: undefined, // callback when an item of another grid is dropped on this one. Arguments: item, place, fromGrid, toGrid
   draggable: {
     delayStart: 0, // milliseconds to delay the start of drag, useful for touch interaction
     enabled: false, // enable/disable draggable items
@@ -89,6 +92,9 @@ export const GridsterConfigService: GridsterConfig = {
     dropOverItems: false, // enable drop items on top other item
     dropOverItemsCallback: undefined, // callback on drop over another item
     // Arguments: source, target, gridComponent
+    dragOut: false, // an item can be dragged out of the grid: onto a grid with acceptItems, or anywhere else for dropOutsideCallback
+    dropOutsideCallback: undefined, // callback when an item dragged out is dropped where no grid takes it. Arguments: item, gridsterItem, event
+    insertLine: false, // over another item a line shows where the dragged item is inserted on the drop, and nothing moves before it
     axis: undefined, // 'x' to move only across, 'y' only up and down
     movingClass: true, // the class gridster-item-moving on the dragged item
     keyboard: false // a focused item is grabbed and dropped with Space or Enter, moved with the arrow keys, put back with Escape
@@ -110,6 +116,11 @@ export const GridsterConfigService: GridsterConfig = {
     start: undefined, // callback when resizing an item starts.
     keyboard: false // Shift with Space or Enter resizes the focused item: the arrow keys move its end edges, Space or Enter ends, Escape cancels
     // Arguments: item, gridsterItem, event
+  },
+  selectable: {
+    enabled: false, // a press on an item selects it, with the class gridster-item-selected
+    multiple: true, // Ctrl or Cmd adds an item or takes it out, Shift selects up to the item
+    change: undefined // callback when the selection changes. Arguments: selected items, grid
   },
   swap: true, // allow items to switch position if drop on top of another
   swapWhileDragging: false, // allow items to switch position while dragging

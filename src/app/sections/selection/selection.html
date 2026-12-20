@@ -1,0 +1,30 @@
+<div class="options">
+  <a
+    mat-raised-button
+    href="https://github.com/tiberiuzuld/angular-gridster2/tree/master/src/app/sections/selection"
+    target="_blank"
+    class="source-code-button"
+  >
+    <mat-icon>open_in_new</mat-icon>
+    Source
+  </a>
+  <markdown [src]="'assets/selection.md'"></markdown>
+</div>
+@if (options.selectable) {
+  <div class="options-header">
+    <mat-checkbox [(ngModel)]="options.selectable.enabled" (ngModelChange)="changedOptions()"> Select Items </mat-checkbox>
+    <mat-checkbox [(ngModel)]="options.selectable.multiple" (ngModelChange)="changedOptions()"> Multiple </mat-checkbox>
+    <button mat-raised-button (click)="selectAll()">Select All</button>
+    <button mat-raised-button (click)="selectNone()">Select None</button>
+    <button mat-raised-button (click)="removeSelected()">Remove Selected</button>
+    <span class="selection-list">Selected: {{ selectedIds }}</span>
+  </div>
+}
+
+<gridster [options]="options">
+  @for (item of dashboard; track item.id) {
+    <gridster-item [item]="item">
+      <div class="button-holder">{{ item.id }}</div>
+    </gridster-item>
+  }
+</gridster>

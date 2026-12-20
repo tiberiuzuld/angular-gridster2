@@ -80,3 +80,29 @@ app-widget-b {
 app-widget-c {
   background: lawngreen;
 }
+
+.drag-out {
+  display: flex;
+  gap: 16px;
+  height: 480px;
+  padding: 0 10px 10px;
+}
+
+.drag-out gridster {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.drag-out-bin {
+  flex: 0 0 120px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  border: 2px dashed grey;
+}
+
+.selection-list {
+  min-width: 160px;
+}

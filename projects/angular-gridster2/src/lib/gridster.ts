@@ -14,12 +14,14 @@ import {
   PLATFORM_ID,
   Renderer2,
   signal,
+  untracked,
   viewChild,
   ViewEncapsulation
 } from '@angular/core';
 import { debounceTime, Subject, switchMap, takeUntil, timer } from 'rxjs';
 
 import { GridsterCompact } from './gridsterCompact';
+import { registerGrid } from './gridsterDragOut';
 import type { GridsterApi, GridsterConfig, GridsterConfigStrict } from './gridsterConfig';
 import { GridType } from './gridsterConfig';
 import { GridsterConfigService } from './gridsterConfig.constant';
@@ -28,6 +30,7 @@ import { GridsterItem } from './gridsterItem';
 import { GridsterItemConfig } from './gridsterItemConfig';
 import { GridsterPreview } from './gridsterPreview';
 import { GridsterRenderer } from './gridsterRenderer';
+import { GridsterSelection } from './gridsterSelection';
 import { GridsterUtils } from './gridsterUtils';
 
 @Component({
@@ -52,7 +55,9 @@ export class Gridster implements OnInit, OnDestroy {
       this.getNextPossiblePosition(newItem, startingFrom),
     getFirstPossiblePosition: (item: GridsterItemConfig) => this.getFirstPossiblePosition(item),
     getLastPossiblePosition: (item: GridsterItemConfig) => this.getLastPossiblePosition(item),
-    getItemComponent: (item: GridsterItemConfig) => this.getItemComponent(item)
+    getItemComponent: (item: GridsterItemConfig) => this.getItemComponent(item),
+    getSelectedItems: () => this.selection.items(),
+    setSelectedItems: (items: GridsterItemConfig[]) => this.selection.select(items)
   };
 
   gridsterPreview = viewChild.required(GridsterPreview);
@@ -64,6 +69,16 @@ export class Gridster implements OnInit, OnDestroy {
   );
 
   movingItem: GridsterItemConfig | null;
+  /**
+   * An item of another grid that is dragged over this one and has a place in it, see GridsterDragOut: the items
+   * of this grid keep off its cells. All there is of it is where it is.
+   */
+  guest: GridsterItem | null = null;
+  /**
+   * where the dragged item is inserted on the drop, see Draggable.insertLine: shown as a line above those cells,
+   * or before them with column
+   */
+  insertLine: { x: number; y: number; cols: number; rows: number; column: boolean } | null = null;
   el: HTMLElement = this.elRef.nativeElement;
   mobile = false;
   curWidth = 0;
@@ -149,6 +164,7 @@ export class Gridster implements OnInit, OnDestroy {
   private releaseGutterPending = false;
   emptyCell: GridsterEmptyCell = new GridsterEmptyCell(this);
   compact: GridsterCompact = new GridsterCompact(this);
+  selection: GridsterSelection = new GridsterSelection(this);
   gridRenderer: GridsterRenderer = new GridsterRenderer(this);
 
   calculateLayout$ = new Subject<void>();
@@ -157,6 +173,7 @@ export class Gridster implements OnInit, OnDestroy {
   private destroy$ = new Subject<void>();
 
   constructor() {
+    registerGrid(this);
     effect(() => {
       const $options = this.$options();
       if (!$options.disableWindowResize && !this.windowResize) {
@@ -172,6 +189,7 @@ export class Gridster implements OnInit, OnDestroy {
         this.elementResize = null;
       }
       this.emptyCell.updateOptions();
+      untracked(() => this.selection.updateOptions());
       this.columns = $options.minCols;
       this.rows = $options.minRows + $options.addEmptyRowsCount;
       this.setGridSize();
@@ -399,6 +417,7 @@ export class Gridster implements OnInit, OnDestroy {
     }
     this.emptyCell.destroy();
     this.emptyCell = null!;
+    this.selection.destroy();
     this.compact.destroy();
     this.compact = null!;
   }
@@ -962,6 +981,7 @@ export class Gridster implements OnInit, OnDestroy {
     }
     this.grid.splice(index, 1);
     this.calculateLayout$.next();
+    this.selection?.remove(itemComponent);
 
     const options = this.options();
     if (options.itemRemovedCallback) {
@@ -1026,6 +1046,10 @@ export class Gridster implements OnInit, OnDestroy {
         return widget;
       }
     }
+    const guest = this.guest;
+    if (guest && guest.$item() !== item && this.checkCollisionTwoItems(guest.$item(), item)) {
+      return guest;
+    }
     return false;
   }
 
@@ -1036,6 +1060,10 @@ export class Gridster implements OnInit, OnDestroy {
       if (widget.$item() !== item && this.checkCollisionTwoItems(widget.$item(), item)) {
         a.push(widget);
       }
+    }
+    const guest = this.guest;
+    if (guest && guest.$item() !== item && this.checkCollisionTwoItems(guest.$item(), item)) {
+      a.push(guest);
     }
     return a;
   }
@@ -1195,7 +1223,9 @@ export class Gridster implements OnInit, OnDestroy {
   previewStyle(drag = false): void {
     const preview = this.gridsterPreview();
 
-    if (this.movingItem) {
+    if (this.insertLine) {
+      preview.previewStyle(this.insertLine, this.insertLine.column ? 'column' : 'row');
+    } else if (this.movingItem) {
       if (this.compact && drag) {
         this.compact.checkCompactItem(this.movingItem);
       }

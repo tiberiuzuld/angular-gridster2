@@ -3,3 +3,10 @@ gridster-preview {
   display: none;
   background: rgba(0, 0, 0, 0.15);
 }
+
+gridster-preview.gridster-preview-line {
+  background: #1a73e8;
+  border-radius: 2px;
+  z-index: 3;
+  pointer-events: none;
+}

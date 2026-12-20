@@ -52,17 +52,19 @@ export class GridsterItemKeyboard {
   private keydown: (() => void) | null = null;
   /** the tabindex the item got from here, and not from the app */
   private ownTabindex = false;
+  /** the item takes the focus for its keys */
+  private focusable = false;
 
   constructor(
     private gridsterItem: GridsterItem,
     private gridster: Gridster
   ) {}
 
-  private canDrag(): boolean {
+  canDrag(): boolean {
     return !!this.gridster.$options().draggable.keyboard && this.gridsterItem.canBeDragged();
   }
 
-  private canResize(): boolean {
+  canResize(): boolean {
     if (!this.gridster.$options().resizable.keyboard || !this.gridsterItem.canBeResized()) {
       return false;
     }
@@ -70,7 +72,7 @@ export class GridsterItemKeyboard {
     return axes.x || axes.y;
   }
 
-  /** an item that can be moved or resized with the keyboard can be focused, and listens to its keys */
+  /** an item that can be moved, resized or selected with the keyboard can be focused, and listens to its keys */
   toggle(): void {
     const { drag, resize, el, renderer } = this.gridsterItem;
     if (drag.keyboardActive && !this.canDrag()) {
@@ -79,14 +81,22 @@ export class GridsterItemKeyboard {
     if (resize.keyboardActive && !this.canResize()) {
       resize.keyboardStop(null, false);
     }
-    const enable = this.canDrag() || this.canResize();
-    if (enable && !this.keydown) {
+    const move = this.canDrag() || this.canResize();
+    // the keys of the selection are the grid's, see GridsterSelection: the item only has to take the focus
+    const enable = move || this.gridster.$options().selectable.enabled;
+    if (move && !this.keydown) {
       this.keydown = renderer.listen(el, 'keydown', this.onKeydown);
+    } else if (!move && this.keydown) {
+      this.keydown();
+      this.keydown = null;
+    }
+    if (enable && !this.focusable) {
+      this.focusable = true;
       if (!el.hasAttribute('tabindex')) {
         renderer.setAttribute(el, 'tabindex', '0');
         this.ownTabindex = true;
       }
-    } else if (!enable && this.keydown) {
+    } else if (!enable && this.focusable) {
       this.destroy();
     }
   }
@@ -94,6 +104,7 @@ export class GridsterItemKeyboard {
   destroy(): void {
     this.keydown?.();
     this.keydown = null;
+    this.focusable = false;
     if (this.ownTabindex) {
       this.gridsterItem.renderer.removeAttribute(this.gridsterItem.el, 'tabindex');
       this.ownTabindex = false;

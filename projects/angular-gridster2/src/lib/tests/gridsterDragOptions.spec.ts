@@ -397,3 +397,192 @@ describe('the options of a drag', () => {
     expect(added.item().x + added.item().y).toBeGreaterThan(0);
   });
 });
+
+describe('a drag with draggable.insertLine', () => {
+  const column = (): GridsterItemConfig[] => [
+    { x: 0, y: 0, cols: 1, rows: 1 },
+    { x: 0, y: 1, cols: 1, rows: 1 },
+    { x: 0, y: 2, cols: 1, rows: 1 }
+  ];
+  const insert: GridsterConfig = { pushItems: false, draggable: { insertLine: true } };
+  const rows = (items: GridsterItem[]): number[] => items.map(item => item.item().y);
+  const line = (): HTMLElement => grid.el.querySelector('gridster-preview')!;
+
+  it('shows a line above the item it comes to from below, moves nothing, and inserts the item there on the drop', () => {
+    const items = setup(column(), insert);
+    const [first, second, third] = items;
+    press(third, ' ');
+    press(third, 'ArrowUp');
+    expect(grid.insertLine).toEqual({ x: 0, y: 1, cols: 1, rows: 1, column: false });
+    expect(line().classList.contains('gridster-preview-line')).toBe(true);
+    expect(line().style.display).toBe('block');
+    expect([at(first), at(second), at(third)]).toEqual([
+      { x: 0, y: 0 },
+      { x: 0, y: 1 },
+      { x: 0, y: 2 }
+    ]);
+    press(third, 'ArrowUp');
+    expect(grid.insertLine).toEqual({ x: 0, y: 0, cols: 1, rows: 1, column: false });
+    press(third, 'Enter');
+    expect(rows(items)).toEqual([1, 2, 0]);
+    expect(grid.insertLine).toBeNull();
+  });
+
+  it('shows the line below the item it comes to from above, and moves the items under it down', () => {
+    const items = setup(column(), insert);
+    press(items[0], ' ');
+    press(items[0], 'ArrowDown');
+    expect(grid.insertLine).toEqual({ x: 0, y: 2, cols: 1, rows: 1, column: false });
+    press(items[0], 'Enter');
+    expect(rows(items)).toEqual([2, 1, 3]);
+  });
+
+  it('takes free cells as any drag, with the preview of the cells and no line', () => {
+    const items = setup(column(), insert);
+    press(items[0], ' ');
+    press(items[0], 'ArrowRight');
+    expect(grid.insertLine).toBeNull();
+    expect(line().classList.contains('gridster-preview-line')).toBe(false);
+    expect(at(items[0])).toEqual({ x: 1, y: 0 });
+    // from the free cell onto an item again, and back off it
+    press(items[0], 'ArrowDown');
+    press(items[0], 'ArrowRight');
+    expect(grid.insertLine).toBeNull();
+    press(items[0], 'Enter');
+    expect(items.map(at)).toEqual([
+      { x: 2, y: 1 },
+      { x: 0, y: 1 },
+      { x: 0, y: 2 }
+    ]);
+  });
+
+  it('shows the line before or after an item it comes to from the side, and moves the items there to the end of the row', () => {
+    const row = (): GridsterItemConfig[] => [
+      { x: 0, y: 0, cols: 1, rows: 1 },
+      { x: 1, y: 0, cols: 1, rows: 1 },
+      { x: 2, y: 0, cols: 1, rows: 1 }
+    ];
+    const columns = (list: GridsterItem[]): number[] => list.map(item => item.item().x);
+    // from the end of the row: before the item
+    let items = setup(row(), insert);
+    press(items[2], ' ');
+    press(items[2], 'ArrowLeft');
+    expect(grid.insertLine).toEqual({ x: 1, y: 0, cols: 1, rows: 1, column: true });
+    expect(line().style.width).toBe('4px');
+    expect(items.map(item => item.$item().x)).toEqual([0, 1, 2]);
+    press(items[2], 'ArrowLeft');
+    expect(grid.insertLine).toEqual({ x: 0, y: 0, cols: 1, rows: 1, column: true });
+    press(items[2], 'Enter');
+    expect(columns(items)).toEqual([1, 2, 0]);
+    expect(items.every(item => item.item().y === 0)).toBe(true);
+
+    // from the start of the row: after the item
+    items = setup(row(), insert);
+    press(items[0], ' ');
+    press(items[0], 'ArrowRight');
+    expect(grid.insertLine).toEqual({ x: 2, y: 0, cols: 1, rows: 1, column: true });
+    press(items[0], 'Enter');
+    expect(columns(items)).toEqual([2, 1, 3]);
+  });
+
+  it('inserts only the way pushDirections has: down with south, to the end of the row with east', () => {
+    const pair = (): GridsterItemConfig[] => [
+      { x: 0, y: 0, cols: 1, rows: 1 },
+      { x: 1, y: 0, cols: 1, rows: 1 }
+    ];
+    // from the side, in a grid that only moves items down: under the item
+    let items = setup(pair(), { ...insert, pushDirections: { north: true, east: false, south: true, west: true } });
+    press(items[0], ' ');
+    press(items[0], 'ArrowRight');
+    expect(grid.insertLine).toEqual({ x: 1, y: 1, cols: 1, rows: 1, column: false });
+    press(items[0], 'Enter');
+    expect(items.map(at)).toEqual([
+      { x: 1, y: 1 },
+      { x: 1, y: 0 }
+    ]);
+
+    // from above, in a grid that only moves items to the end of the row: after the item
+    items = setup(
+      [
+        { x: 0, y: 0, cols: 1, rows: 1 },
+        { x: 0, y: 1, cols: 1, rows: 1 }
+      ],
+      { ...insert, pushDirections: { north: true, east: true, south: false, west: true } }
+    );
+    press(items[0], ' ');
+    press(items[0], 'ArrowDown');
+    expect(grid.insertLine).toEqual({ x: 1, y: 1, cols: 1, rows: 1, column: true });
+    press(items[0], 'Enter');
+    expect(items.map(at)).toEqual([
+      { x: 1, y: 1 },
+      { x: 0, y: 1 }
+    ]);
+
+    items = setup(pair(), { ...insert, pushDirections: { north: true, east: false, south: false, west: true } });
+    press(items[0], ' ');
+    press(items[0], 'ArrowRight');
+    expect(grid.insertLine).toBeNull();
+    press(items[0], 'Enter');
+    expect(items.map(at)).toEqual([
+      { x: 0, y: 0 },
+      { x: 1, y: 0 }
+    ]);
+  });
+
+  it('leaves the item where it was when the items under the line have no room to move down', () => {
+    const items = setup(column(), { ...insert, maxRows: 3, minRows: 3 });
+    press(items[0], ' ');
+    press(items[0], 'ArrowDown');
+    press(items[0], 'Enter');
+    expect(rows(items)).toEqual([0, 1, 2]);
+  });
+
+  it('shows no line over an item that cannot be pushed, and none after Escape', () => {
+    const fixed = column();
+    fixed[1].dragEnabled = false;
+    const items = setup(fixed, insert);
+    press(items[0], ' ');
+    press(items[0], 'ArrowDown');
+    expect(grid.insertLine).toBeNull();
+    press(items[0], 'Enter');
+    expect(rows(items)).toEqual([0, 1, 2]);
+
+    const again = setup(column(), insert);
+    press(again[2], ' ');
+    press(again[2], 'ArrowUp');
+    press(again[2], 'Escape');
+    expect(grid.insertLine).toBeNull();
+    expect(rows(again)).toEqual([0, 1, 2]);
+  });
+
+  it('does not push or swap during the drag in a grid that does both', () => {
+    const items = setup(column(), { pushItems: true, swap: true, draggable: { insertLine: true } });
+    press(items[2], ' ');
+    press(items[2], 'ArrowUp');
+    expect(items.map(item => item.$item().y)).toEqual([0, 1, 2]);
+    expect(fixture.componentInstance.pushes).toEqual([]);
+    press(items[2], 'Enter');
+    expect(rows(items)).toEqual([0, 2, 1]);
+  });
+
+  it('inserts a wide item above all the items under the line', () => {
+    const items = setup(
+      [
+        { x: 0, y: 0, cols: 1, rows: 1 },
+        { x: 1, y: 0, cols: 1, rows: 2 },
+        { x: 0, y: 2, cols: 2, rows: 1 }
+      ],
+      insert
+    );
+    press(items[2], ' ');
+    press(items[2], 'ArrowUp');
+    press(items[2], 'ArrowUp');
+    expect(grid.insertLine).toEqual({ x: 0, y: 0, cols: 2, rows: 1, column: false });
+    press(items[2], 'Enter');
+    expect(items.map(item => [item.item().x, item.item().y])).toEqual([
+      [0, 1],
+      [1, 1],
+      [0, 0]
+    ]);
+  });
+});

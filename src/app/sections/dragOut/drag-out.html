@@ -1,0 +1,33 @@
+<div class="options">
+  <a
+    mat-raised-button
+    href="https://github.com/tiberiuzuld/angular-gridster2/tree/master/src/app/sections/dragOut"
+    target="_blank"
+    class="source-code-button"
+  >
+    <mat-icon>open_in_new</mat-icon>
+    Source
+  </a>
+  <markdown [src]="'assets/dragOut.md'"></markdown>
+</div>
+
+<div class="drag-out">
+  <gridster [options]="firstOptions">
+    @for (item of first; track item.id) {
+      <gridster-item [item]="item">
+        <div class="button-holder">{{ item.id }}</div>
+      </gridster-item>
+    }
+  </gridster>
+  <div class="drag-out-bin">
+    <mat-icon>delete</mat-icon>
+    Drop here to remove
+  </div>
+  <gridster [options]="secondOptions">
+    @for (item of second; track item.id) {
+      <gridster-item [item]="item">
+        <div class="button-holder">{{ item.id }}</div>
+      </gridster-item>
+    }
+  </gridster>
+</div>

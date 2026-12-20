@@ -32,7 +32,8 @@ import { GridsterUtils } from './gridsterUtils';
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
   host: {
-    '[style.z-index]': `zIndex()`
+    '[style.z-index]': `zIndex()`,
+    '[class.gridster-item-selected]': `isSelected()`
   }
 })
 export class GridsterItem implements OnInit, OnDestroy {
@@ -107,6 +108,8 @@ export class GridsterItem implements OnInit, OnDestroy {
   private reported: GridsterItemPlace | null = null;
   isMoving = signal(false);
   isResizing = signal(false);
+  /** selected, see Selectable */
+  isSelected = signal(false);
 
   /** a new layerIndex written into the item's object, which its signal does not see, see layerChanged() */
   private readonly layerVersion = signal(0);

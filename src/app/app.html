@@ -3,7 +3,8 @@
   <a routerLink="/api" routerLinkActive="active" mat-list-item> API</a>
   <a routerLink="/compact" routerLinkActive="active" mat-list-item> Compact</a>
   <a routerLink="/displayGrid" routerLinkActive="active" mat-list-item> Display Grid</a>
-  <a routerLink="/drag" routerLinkActive="active" mat-list-item> Drag</a>
+  <a routerLink="/drag" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" mat-list-item> Drag</a>
+  <a routerLink="/dragOut" routerLinkActive="active" mat-list-item> Drag Out</a>
   <a routerLink="/dynamicWidgets" routerLinkActive="active" mat-list-item> Dynamic Widgets</a>
   <a routerLink="/emptyCell" routerLinkActive="active" mat-list-item> Empty Cell</a>
   <a routerLink="/gridEvents" routerLinkActive="active" mat-list-item> Grid Events</a>
@@ -14,6 +15,7 @@
   <a routerLink="/trackBy" routerLinkActive="active" mat-list-item> Track By</a>
   <a routerLink="/push" routerLinkActive="active" mat-list-item> Push</a>
   <a routerLink="/resize" routerLinkActive="active" mat-list-item> Resize</a>
+  <a routerLink="/selection" routerLinkActive="active" mat-list-item> Selection</a>
   <a routerLink="/swap" routerLinkActive="active" mat-list-item> Swap</a>
   <a routerLink="/multiLayer" routerLinkActive="active" mat-list-item> Multi Layer</a>
   <a routerLink="/misc" routerLinkActive="active" mat-list-item> Misc</a>

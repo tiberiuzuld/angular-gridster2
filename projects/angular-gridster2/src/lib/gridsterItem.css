@@ -3,20 +3,36 @@ gridster-item {
   z-index: 1;
   position: absolute;
   overflow: hidden;
-  transition: .3s;
+  transition: 0.3s;
   display: none;
   background: white;
   user-select: text;
+}
+
+gridster-item.gridster-item-selected {
+  /* an outline takes no room from the content, and shows above it */
+  outline: 2px solid #1a73e8;
+  outline-offset: -2px;
+}
+
+/* the focus still shows on a selected item */
+gridster-item.gridster-item-selected:focus-visible {
+  outline-width: 4px;
+  outline-offset: -4px;
 }
 
 gridster-item.gridster-item-moving {
   cursor: move;
 }
 
-gridster-item.gridster-item-resizing, gridster-item.gridster-item-moving {
+gridster-item.gridster-item-resizing,
+gridster-item.gridster-item-moving {
   transition: 0s;
   z-index: 2;
-  box-shadow: 0 0 5px 5px rgba(0, 0, 0, .2), 0 6px 10px 0 rgba(0, 0, 0, .14), 0 1px 18px 0 rgba(0, 0, 0, .12);
+  box-shadow:
+    0 0 5px 5px rgba(0, 0, 0, 0.2),
+    0 6px 10px 0 rgba(0, 0, 0, 0.14),
+    0 1px 18px 0 rgba(0, 0, 0, 0.12);
 }
 
 .gridster-item-resizable-handler {
@@ -92,5 +108,10 @@ gridster-item.gridster-item-resizing, gridster-item.gridster-item-moving {
 }
 
 gridster-item:hover .gridster-item-resizable-handler.handle-se {
-  border-color: transparent transparent #ccc
+  border-color: transparent transparent #ccc;
+}
+
+/* dragged out of its grid, see draggable.dragOut: above the grid it is over */
+gridster-item.gridster-item-outside {
+  z-index: 1000 !important;
 }

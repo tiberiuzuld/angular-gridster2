@@ -28,6 +28,8 @@ export class GridsterPush {
   private readonly shown = new Map<GridsterItem, { x: number; y: number }>();
   private previous?: { x: number; y: number };
   private readonly activePushes = new Set<GridsterItem>();
+  /** an item is inserted, see Draggable.insertLine: what it lands on only moves that way, down or to the end */
+  private inserting: 'south' | 'east' | null = null;
 
   /**
    * @param allowPushBack whether an item the moved item lands on can take the place the moved item
@@ -47,13 +49,17 @@ export class GridsterPush {
   /**
    * @param previous where the moved item was before this move: an item it lands on can take those cells
    *   when it cannot be pushed further (with allowPushBack)
+   * @param insert the item is inserted at its place, see Draggable.insertLine: the items it lands on move
+   *   down ('south') or to the end of the row ('east') and no other way, also in a grid that does not push
    */
-  pushItems(direction: string, disable?: boolean, previous?: { x: number; y: number }): boolean {
-    if (this.gridster.$options().pushItems && !disable) {
+  pushItems(direction: string, disable?: boolean, previous?: { x: number; y: number }, insert: 'south' | 'east' | null = null): boolean {
+    if ((this.gridster.$options().pushItems && !disable) || insert) {
       this.previous = previous;
       this.pushedItemsOrder = [];
       this.iteration = 0;
-      const pushed = this.push(this.gridsterItem, direction);
+      this.inserting = insert;
+      const pushed = this.push(this.gridsterItem, insert === 'south' ? this.fromNorth : insert === 'east' ? this.fromWest : direction);
+      this.inserting = null;
       if (!pushed) {
         this.restoreTempItems();
       }
@@ -197,7 +203,7 @@ export class GridsterPush {
         !this.tryPattern[direction].some(tryPush => tryPush.call(this, itemCollision, gridsterItem)) &&
         // an item the dragged item moves onto can take the place the dragged item has just left. Only
         // these: further along the chain, pushing back reorders items the drag never reached (#933, #941)
-        !(this.allowPushBack && gridsterItem === this.gridsterItem && this.tryBack(itemCollision, gridsterItem, direction))
+        !(this.allowPushBack && !this.inserting && gridsterItem === this.gridsterItem && this.tryBack(itemCollision, gridsterItem, direction))
       ) {
         makePush = false;
         break;
@@ -257,7 +263,7 @@ export class GridsterPush {
   }
 
   private trySouth(gridsterItemCollide: GridsterItem, gridsterItem: GridsterItem): boolean {
-    if (!this.gridster.$options().pushDirections.south) {
+    if (this.inserting ? this.inserting !== 'south' : !this.gridster.$options().pushDirections.south) {
       return false;
     }
     this.addToTempPushed(gridsterItemCollide);
@@ -273,7 +279,7 @@ export class GridsterPush {
   }
 
   private tryNorth(gridsterItemCollide: GridsterItem, gridsterItem: GridsterItem): boolean {
-    if (!this.gridster.$options().pushDirections.north) {
+    if (this.inserting || !this.gridster.$options().pushDirections.north) {
       return false;
     }
     this.addToTempPushed(gridsterItemCollide);
@@ -289,7 +295,7 @@ export class GridsterPush {
   }
 
   private tryEast(gridsterItemCollide: GridsterItem, gridsterItem: GridsterItem): boolean {
-    if (!this.gridster.$options().pushDirections.east) {
+    if (this.inserting ? this.inserting !== 'east' : !this.gridster.$options().pushDirections.east) {
       return false;
     }
     this.addToTempPushed(gridsterItemCollide);
@@ -305,7 +311,7 @@ export class GridsterPush {
   }
 
   private tryWest(gridsterItemCollide: GridsterItem, gridsterItem: GridsterItem): boolean {
-    if (!this.gridster.$options().pushDirections.west) {
+    if (this.inserting || !this.gridster.$options().pushDirections.west) {
       return false;
     }
     this.addToTempPushed(gridsterItemCollide);

@@ -2,6 +2,7 @@ import { ChangeDetectorRef, NgZone } from '@angular/core';
 
 import { Gridster } from './gridster';
 import { DirTypes } from './gridsterConfig';
+import { DragOutDrop, GridsterDragOut, moveToGrid } from './gridsterDragOut';
 import { GridsterItem } from './gridsterItem';
 import type { KeyboardInteraction } from './gridsterKeyboard';
 import { GridsterPush } from './gridsterPush';
@@ -73,6 +74,10 @@ export class GridsterDraggable implements KeyboardInteraction {
   swap: GridsterSwap;
   path: { x: number; y: number }[] = [];
   collision: GridsterItem | boolean = false;
+  /** the item outside its grid, see Draggable.dragOut */
+  private out: GridsterDragOut | null = null;
+  /** where the drop inserts the item, see Draggable.insertLine */
+  private insert: { x: number; y: number; column: boolean } | null = null;
 
   constructor(
     private gridsterItem: GridsterItem,
@@ -92,7 +97,9 @@ export class GridsterDraggable implements KeyboardInteraction {
       this.push = this.swap = null!;
       this.gridster.dragInProgress = false;
       this.gridster.movingItem = null;
+      this.gridster.insertLine = null;
       this.keyboard = false;
+      this.out?.end()?.undo();
     }
     if (this.gridster?.previewStyle) {
       this.gridster.previewStyle(true);
@@ -121,6 +128,10 @@ export class GridsterDraggable implements KeyboardInteraction {
       this.scrollListener = GridsterUtils.listenToScroll(this.gridster.el, this.onScroll);
     });
     this.pointer = { clientX: e.clientX, clientY: e.clientY };
+    if (this.gridster.$options().draggable.dragOut) {
+      this.out = new GridsterDragOut(this.gridsterItem, this.gridster);
+      this.out.start(this.pointer);
+    }
     this.mouseup = this.gridsterItem.renderer.listen('document', 'mouseup', this.dragStop);
     this.mouseleave = this.gridsterItem.renderer.listen('document', 'mouseleave', this.dragStop);
     this.contextmenu = this.gridsterItem.renderer.listen('document', 'contextmenu', this.dragStopOnContextMenu);
@@ -175,6 +186,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     this.gridster.movingItem = this.gridsterItem.$item();
     this.gridster.previewStyle(true);
     this.collision = false;
+    this.insert = null;
     this.push = new GridsterPush(this.gridsterItem, true);
     this.swap = new GridsterSwap(this.gridsterItem);
     this.gridster.dragInProgress = true;
@@ -199,6 +211,9 @@ export class GridsterDraggable implements KeyboardInteraction {
       clientY: axis === 'x' ? this.originalClientY : e.clientY
     };
     this.pointer = pointer;
+    if (this.moveOutside(pointer)) {
+      return;
+    }
 
     // get the directions of the mouse event
     const directions = this.getDirections(pointer as MouseEvent);
@@ -222,6 +237,11 @@ export class GridsterDraggable implements KeyboardInteraction {
    */
   onScroll = (): void => {
     if (!this.gridster?.dragInProgress || !this.pointer) {
+      return;
+    }
+    if (this.out?.active) {
+      // fixed to the window: other cells of the grid under it are under it now
+      this.out.move(this.pointer);
       return;
     }
     this.placeAfterScroll(pushedPointer(this.pointer));
@@ -294,10 +314,80 @@ export class GridsterDraggable implements KeyboardInteraction {
 
     cancelScroll();
     this.removeDragListeners();
+    const dropped = this.out?.end() ?? null;
+    this.out = null;
     this.stopMoving();
     this.releaseMovingItem();
-    this.callStop(e, this.makeDrag, this.cancelDrag);
+    if (!dropped) {
+      this.callStop(e, this.makeDrag, this.cancelDrag);
+    } else if (e.type === 'mouseup' || e.type === 'touchend') {
+      this.callStop(
+        e,
+        () => this.dropOutside(dropped, e),
+        () => {
+          dropped.undo();
+          this.cancelDrag();
+        }
+      );
+    } else {
+      // the drag ended with no drop: the window lost the pointer or the focus
+      dropped.undo();
+      this.cancelDrag();
+    }
   };
+
+  /**
+   * The item goes outside its grid with the pointer, or stays there, see Draggable.dragOut: its grid shows as
+   * before the drag, and the grid under it shows where it would go.
+   * @returns whether the item is outside
+   */
+  private moveOutside(pointer: Pick<MouseEvent, 'clientX' | 'clientY'>): boolean {
+    const out = this.out;
+    if (!out) {
+      return false;
+    }
+    if (!out.isOutside(pointer)) {
+      if (out.active) {
+        out.end()?.undo();
+        this.gridster.movingItem = this.gridsterItem.$item();
+      }
+      return false;
+    }
+    if (!out.active) {
+      cancelScroll();
+      // the grid as it was: the item is not in it
+      this.cancelDrag(true);
+      this.path = [{ x: this.gridsterItem.$item().x, y: this.gridsterItem.$item().y }];
+      this.gridster.movingItem = null;
+      this.gridster.previewStyle(true);
+      this.zone.run(() => this.gridster.updateGrid());
+    }
+    out.move(pointer);
+    this.lastMouse.clientX = pointer.clientX;
+    this.lastMouse.clientY = pointer.clientY;
+    return true;
+  }
+
+  /** the drop of an item outside its grid: on a grid that takes it, at a free place, or anywhere else */
+  private dropOutside(dropped: DragOutDrop, e: MouseEvent): void {
+    const item = this.gridsterItem.item();
+    const itemComponent = this.gridsterItem;
+    const from = this.gridster;
+    // its grid stays as it was: the app moves the item
+    this.cancelDrag();
+    const { target, place } = dropped;
+    if (target && place) {
+      dropped.keep();
+      // the grids move the item when they know their lists, and the app when they do not
+      moveToGrid(item, place, from, target);
+      target.options().itemDropCallback?.(item, place, from, target);
+      return;
+    }
+    dropped.undo();
+    if (!target) {
+      from.options().draggable?.dropOutsideCallback?.(item, itemComponent, e);
+    }
+  }
 
   /**
    * Keeps or undoes the drag as the stop callback decides. The grid takes no other drag until it has: the
@@ -350,6 +440,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     setTimeout(() => {
       if (this.gridster) {
         this.gridster.movingItem = null;
+        this.gridster.insertLine = null;
         this.gridster.previewStyle(true);
         this.cdRef.markForCheck();
       }
@@ -393,9 +484,12 @@ export class GridsterDraggable implements KeyboardInteraction {
         null!;
   }
 
-  cancelDrag = (): void => {
+  /** @param goesOn the drag is not over: the item left the grid, and can come back, see moveOutside() */
+  cancelDrag = (goesOn = false): void => {
     // a click after it is no drop over the item this drag was over
     this.collision = false;
+    this.insert = null;
+    this.gridster.insertLine = null;
     this.gridsterItem.$item().x = this.gridsterItem.item().x || 0;
     this.gridsterItem.$item().y = this.gridsterItem.item().y || 0;
     this.positionX = this.positionXBackup = this.gridsterItem.$item().x;
@@ -406,6 +500,9 @@ export class GridsterDraggable implements KeyboardInteraction {
     }
     if (this.swap) {
       this.swap.restoreSwapItem();
+    }
+    if (goesOn) {
+      return;
     }
     if (this.push) {
       this.push.destroy();
@@ -441,6 +538,7 @@ export class GridsterDraggable implements KeyboardInteraction {
       }
     }
     this.collision = false;
+    this.makeInsert();
     this.gridsterItem.setSize();
     this.gridsterItem.checkItemChanges(this.gridsterItem.$item(), this.gridsterItem.item());
     if (this.push) {
@@ -475,7 +573,9 @@ export class GridsterDraggable implements KeyboardInteraction {
     }
     this.gridster.gridRenderer.setCellPosition(this.gridsterItem.renderer, this.gridsterItem.el, this.left, this.top);
 
-    if (this.positionXBackup !== $item.x || this.positionYBackup !== $item.y) {
+    if (this.gridster.$options().draggable.insertLine) {
+      this.calculateInsert();
+    } else if (this.positionXBackup !== $item.x || this.positionYBackup !== $item.y) {
       const lastPosition = this.path[this.path.length - 1];
       let direction = '';
       if (lastPosition.x < $item.x) {
@@ -518,6 +618,100 @@ export class GridsterDraggable implements KeyboardInteraction {
       this.collision = false;
     }
     this.gridster.previewStyle(true);
+  }
+
+  /**
+   * With Draggable.insertLine no other item moves during the drag. On free cells the item takes them, as
+   * in any drag. Over another item the dragged item stays where it last was, and a line on one side of that
+   * item shows where the drop puts it, see insertBeside().
+   */
+  private calculateInsert(): void {
+    const $item = this.gridsterItem.$item();
+    const cell = { x: $item.x, y: $item.y };
+    const over = this.gridster.checkCollision($item);
+    this.collision = false;
+    this.insert = null;
+    if (!over) {
+      if (cell.x !== this.positionXBackup || cell.y !== this.positionYBackup) {
+        this.path.push(cell);
+      }
+    } else {
+      $item.x = this.positionXBackup;
+      $item.y = this.positionYBackup;
+      if (over !== true && GridsterPush.canBePushed(over)) {
+        this.insert = this.insertBeside(over.$item(), cell);
+      }
+    }
+    this.gridster.insertLine = this.insert ? { ...this.insert, cols: $item.cols, rows: $item.rows } : null;
+  }
+
+  /**
+   * Where the item is inserted over another one: on the side of it the dragged item sticks out the most, which
+   * is the side it is dragged in from; with the keyboard, past it in the direction of the step. Above or below
+   * it the items there move down, before or after it they move to the end of the row; pushDirections south and
+   * east say which of the two the grid has.
+   */
+  private insertBeside(
+    target: { x: number; y: number; cols: number; rows: number },
+    cell: { x: number; y: number }
+  ): { x: number; y: number; column: boolean } | null {
+    const { curColWidth, curRowHeight } = this.gridster;
+    const directions = this.gridster.$options().pushDirections;
+    const $item = this.gridsterItem.$item();
+    let across: number;
+    let down: number;
+    if (this.keyboard) {
+      // a step goes right onto the item: past it, from where the dragged item last was, so the next step goes on
+      across = target.x - this.positionXBackup;
+      down = target.y - this.positionYBackup;
+    } else {
+      // how far the middles are apart, for the sizes of the two: 0 right on it, 1 side by side. this.left and
+      // this.top are those of the cell the item is in, less the margin, and the middles less half of it
+      const middleX = this.left + (this.width + this.margin) / 2;
+      const middleY = this.top + (this.height + this.margin) / 2;
+      across = (middleX - (target.x + target.cols / 2) * curColWidth) / ((($item.cols + target.cols) * curColWidth) / 2);
+      down = (middleY - (target.y + target.rows / 2) * curRowHeight) / ((($item.rows + target.rows) * curRowHeight) / 2);
+    }
+    let column = Math.abs(across) > Math.abs(down);
+    if (column ? !directions.east : !directions.south) {
+      if (column ? !directions.south : !directions.east) {
+        return null;
+      }
+      column = !column;
+    }
+    if (column) {
+      const before = across < 0 || (across === 0 && this.positionXBackup < target.x);
+      return { x: before ? target.x : target.x + target.cols, y: cell.y, column };
+    }
+    const above = down < 0 || (down === 0 && this.positionYBackup < target.y);
+    return { x: cell.x, y: above ? target.y : target.y + target.rows, column };
+  }
+
+  /**
+   * The drop of an item on a line, see calculateInsert(): it takes the place under the line, and the items there
+   * move down. Where they cannot, the item stays where it was.
+   */
+  private makeInsert(): void {
+    const insert = this.insert;
+    this.insert = null;
+    this.gridster.insertLine = null;
+    if (!insert || !this.push) {
+      return;
+    }
+    const $item = this.gridsterItem.$item();
+    const kept = { x: $item.x, y: $item.y };
+    if (insert.column ? insert.y === kept.y && insert.x === kept.x + $item.cols : insert.x === kept.x && insert.y === kept.y + $item.rows) {
+      // the line is at the end of the item itself: it is before that place already
+      return;
+    }
+    $item.x = insert.x;
+    $item.y = insert.y;
+    this.push.pushItems('', false, undefined, insert.column ? 'east' : 'south');
+    if (this.gridster.checkCollision($item)) {
+      $item.x = kept.x;
+      $item.y = kept.y;
+      this.push.restoreItems();
+    }
   }
 
   /**

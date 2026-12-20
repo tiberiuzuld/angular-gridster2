@@ -503,3 +503,147 @@ test('#404: a drag blocked by an item stops against it, in a grid of small cells
   check('a diagonal move stops on the way', it.x === 20 && it.y === 10, it);
   check('with no overlap', !overlaps(after).length, overlaps(after));
 });
+
+test('#930: with insertLine a line shows where the item is inserted, and the items move on the drop only', async ({ page }) => {
+  await setup(page, fixedGrid({ pushItems: false, draggable: { enabled: true, delayStart: 0, ignoreContent: false, insertLine: true } }), [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 1 },
+    { id: 2, x: 0, y: 1, cols: 2, rows: 1 },
+    { id: 3, x: 0, y: 2, cols: 2, rows: 1 }
+  ]);
+  const preview = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('gridster-preview')!;
+      const r = el.getBoundingClientRect();
+      return {
+        shown: getComputedStyle(el).display !== 'none',
+        line: el.classList.contains('gridster-preview-line'),
+        rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } as Rect
+      };
+    });
+  const first = await item(page, 1);
+  const second = await item(page, 2);
+
+  // item 3 up over the lower half of item 2
+  let p = await press(page, 3);
+  await page.mouse.move(p.x, p.y - 80, { steps: 8 });
+  await page.waitForTimeout(100);
+  let line = await preview();
+  check('a line shows', line.shown && line.line && Math.abs(line.rect.height - 4) < 0.5, line);
+  check(
+    'in the gap under item 2, as wide as the item',
+    line.rect.top > second.rect.bottom - 1 && line.rect.bottom < second.rect.bottom + 11 && Math.abs(line.rect.width - second.rect.width) < 1,
+    { line, second: second.rect }
+  );
+  let mid = await items(page);
+  check(
+    'no item moves',
+    mid.every(i => i.y === i.id - 1),
+    mid.map(i => [i.id, i.y])
+  );
+
+  // on over its upper half, and on to item 1: the line goes above each
+  await page.mouse.move(p.x, p.y - 150, { steps: 8 });
+  await page.waitForTimeout(100);
+  line = await preview();
+  check('the line is in the gap above item 2', line.line && line.rect.bottom < second.rect.top + 1 && line.rect.top > first.rect.bottom - 1, {
+    line,
+    second: second.rect
+  });
+  await page.mouse.move(p.x, p.y - 250, { steps: 8 });
+  await page.waitForTimeout(100);
+  line = await preview();
+  check('then above item 1', line.line && line.rect.bottom < first.rect.top + 1, { line, first: first.rect });
+  mid = await items(page);
+  check(
+    'and still no item moves',
+    mid.every(i => i.y === i.id - 1),
+    mid.map(i => [i.id, i.y])
+  );
+
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  let after = await items(page);
+  const rows = (list: typeof after) =>
+    list
+      .slice()
+      .sort((a, b) => a.id - b.id)
+      .map(i => i.y)
+      .join();
+  check('the drop inserts it above item 1, and the others move down', rows(after) === '1,2,0', rows(after));
+  check('with no overlap', !overlaps(after).length, overlaps(after));
+  check('the line is gone', !(await preview()).shown, await preview());
+
+  // over free cells it is a plain drag, with the preview of the cells
+  p = await press(page, 3);
+  await page.mouse.move(p.x + 330, p.y + 110, { steps: 8 });
+  await page.waitForTimeout(100);
+  line = await preview();
+  check('free cells show the preview of the cells', line.shown && !line.line && line.rect.height > 50, line);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  after = await items(page);
+  const third = after.find(i => i.id === 3)!;
+  check('and take the item', third.x === 3 && third.y === 1, third);
+});
+
+test('#930: with insertLine an item dragged in from the side is inserted before or after the item, on a line between the columns', async ({
+  page
+}) => {
+  await setup(page, fixedGrid({ pushItems: false, draggable: { enabled: true, delayStart: 0, ignoreContent: false, insertLine: true } }), [
+    { id: 1, x: 0, y: 0, cols: 1, rows: 2 },
+    { id: 2, x: 1, y: 0, cols: 1, rows: 2 },
+    { id: 3, x: 2, y: 0, cols: 1, rows: 2 }
+  ]);
+  const preview = () =>
+    page.evaluate(() => {
+      const el = document.querySelector('gridster-preview')!;
+      const r = el.getBoundingClientRect();
+      return {
+        shown: getComputedStyle(el).display !== 'none',
+        line: el.classList.contains('gridster-preview-line'),
+        rect: { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } as Rect
+      };
+    });
+  const first = await item(page, 1);
+  const second = await item(page, 2);
+
+  // item 3 to the left, over the right half of item 2, then over its left half
+  const p = await press(page, 3, 18, 30);
+  await page.mouse.move(p.x - 80, p.y, { steps: 8 });
+  await page.waitForTimeout(100);
+  let line = await preview();
+  check(
+    'a line as high as the item shows',
+    line.shown && line.line && Math.abs(line.rect.width - 4) < 0.5 && Math.abs(line.rect.height - second.rect.height) < 1,
+    line
+  );
+  check('in the gap after item 2', line.rect.left > second.rect.right - 1 && line.rect.right < second.rect.right + 11, { line, second: second.rect });
+  await page.mouse.move(p.x - 150, p.y, { steps: 8 });
+  await page.waitForTimeout(100);
+  line = await preview();
+  check('then in the gap before it', line.line && line.rect.right < second.rect.left + 1 && line.rect.left > first.rect.right - 1, {
+    line,
+    second: second.rect
+  });
+  const mid = await items(page);
+  check(
+    'no item moves',
+    mid.every(i => i.x === i.id - 1),
+    mid.map(i => [i.id, i.x])
+  );
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const after = await items(page);
+  const columns = after
+    .slice()
+    .sort((a, b) => a.id - b.id)
+    .map(i => i.x)
+    .join();
+  check('the drop inserts it before item 2, which moves to the end of the row', columns === '0,2,1', columns);
+  check(
+    'in the same row',
+    after.every(i => i.y === 0),
+    after.map(i => [i.id, i.y])
+  );
+  check('with no overlap', !overlaps(after).length, overlaps(after));
+});
