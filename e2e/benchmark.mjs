@@ -11,6 +11,8 @@ const ITEMS = Number(process.env.ITEMS || 1000);
 const RUNS = Number(process.env.RUNS || 3);
 const ONLY = new RegExp(process.env.ONLY || '');
 const PORT = Number(process.env.BENCHMARK_PORT || 4399);
+// options of the grid for all the scenarios, as JSON: OPTIONS='{"newPush":true}'
+const EXTRA = JSON.parse(process.env.OPTIONS || '{}');
 const COLUMNS = 25;
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -30,6 +32,7 @@ const options = {
   resizable: { enabled: true },
   // the pointer stays over the same cells
   scrollSpeed: 0,
+  ...EXTRA,
   scrollSensitivity: 0
 };
 
@@ -47,14 +50,41 @@ const scenarios = [
   { name: 'gaps: push, swap', act: 'push', gaps: true, options: { swap: true } },
   { name: 'gaps: push, itemValidateCallback', act: 'push', gaps: true, validate: true },
   { name: 'gaps: resize', act: 'resize', gaps: true },
-  { name: 'gaps: resize, neighbours', act: 'resize', gaps: true, options: { pushResizeItems: true, resizeNeighbours: true } }
+  { name: 'gaps: resize, neighbours', act: 'resize', gaps: true, options: { pushResizeItems: true, resizeNeighbours: true } },
+  { name: 'big: push', act: 'push', big: true },
+  { name: 'big: resize', act: 'resize', big: true },
+  { name: 'big, gaps: push', act: 'push', big: true, gaps: true },
+  { name: 'big, gaps: resize', act: 'resize', big: true, gaps: true }
 ];
 
+// big: a grid of 1000 by 1000 cells, of items of 100 by 100; the pointer goes 20 times as far
+const BIG = { side: 1000, item: 100, reach: 20 };
+const bigOptions = {
+  minCols: BIG.side,
+  maxCols: BIG.side,
+  minRows: BIG.side,
+  maxRows: BIG.side,
+  maxItemCols: BIG.side,
+  maxItemRows: BIG.side,
+  maxItemArea: BIG.side * BIG.side,
+  margin: 0
+};
+
 /** rows of items of one or two cells each way, the same ones on every run */
-function layout({ unplaced, gaps }) {
+function layout({ unplaced, gaps, big }) {
   let state = 7;
   const random = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648;
   const items = [];
+  if (big) {
+    for (let y = 0; y < BIG.side; y += BIG.item) {
+      for (let x = 0; x < BIG.side; x += BIG.item) {
+        if (!gaps || random() >= 0.45) {
+          items.push({ id: items.length + 1, x, y, cols: BIG.item, rows: BIG.item });
+        }
+      }
+    }
+    return items;
+  }
   const taken = new Set();
   for (let y = 0; items.length < ITEMS; y++) {
     for (let x = 0; x < COLUMNS && items.length < ITEMS; x++) {
@@ -107,9 +137,12 @@ async function render({ options, items, validate }) {
 }
 
 /** in the page: drags or resizes an item in the middle, one pointer move for each frame */
-async function edit(act) {
+async function edit({ act, reach }) {
   const grid = ng.getComponent(document.querySelector('gridster'));
-  const item = grid.grid.find(({ $item }) => $item().x === 10 && $item().y === 4) ?? grid.grid[Math.floor(grid.grid.length / 9)];
+  const item =
+    grid.grid.find(({ $item }) => reach > 1 && $item().x === 300 && $item().y === 300) ??
+    grid.grid.find(({ $item }) => $item().x === 10 && $item().y === 4) ??
+    grid.grid[Math.floor(grid.grid.length / 9)];
   const box = item.el.getBoundingClientRect();
   const from = act === 'push' ? { x: box.left + 12, y: box.top + 12 } : { x: box.right - 2, y: box.bottom - 2 };
   const fire = (target, type, x, y) =>
@@ -128,7 +161,8 @@ async function edit(act) {
       ? [[0, 0], [5, 0], [5, 5], [-6, 5], [-6, 1], [0, 0]] // prettier-ignore
       : [[0, 0], [5, 5], [8, 2], [2, 7], [0, 0]]; // prettier-ignore
   const moves = corners.slice(1).flatMap(([x, y], i) => {
-    const [startX, startY] = corners[i];
+    [x, y] = [x * reach, y * reach];
+    const [startX, startY] = corners[i].map(at => at * reach);
     return Array.from({ length: 25 }, (_, step) => [
       from.x + (startX + ((x - startX) * (step + 1)) / 25) * grid.curColWidth,
       from.y + (startY + ((y - startY) * (step + 1)) / 25) * grid.curRowHeight
@@ -186,14 +220,14 @@ async function run(label) {
         await page.goto(`http://127.0.0.1:${PORT}/`);
         await page.waitForSelector('gridster-item');
         const rendered = await page.evaluate(render, {
-          options: { ...options, ...scenario.options },
+          options: { ...options, ...(scenario.big ? bigOptions : {}), ...scenario.options },
           items: layout(scenario),
           validate: scenario.validate
         });
         let seen = rendered.places;
         if (scenario.act) {
           await page.waitForTimeout(400);
-          const { places: steps, ...result } = await page.evaluate(edit, scenario.act);
+          const { places: steps, ...result } = await page.evaluate(edit, { act: scenario.act, reach: scenario.big ? BIG.reach : 1 });
           seen += steps;
           Object.entries(result).forEach(([name, value]) => add(`${scenario.name}: ${name}`, value));
         } else {

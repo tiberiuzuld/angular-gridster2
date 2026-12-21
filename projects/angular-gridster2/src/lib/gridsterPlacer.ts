@@ -5,7 +5,8 @@ import type { GridsterPlaceOptions, GridsterPlaceReason, GridsterPlaceResult } f
 import { addToList, listOf } from './gridsterDragOut';
 import type { GridsterItem } from './gridsterItem';
 import type { GridsterItemConfig, GridsterItemPlace } from './gridsterItemConfig';
-import { GridsterPush } from './gridsterPush';
+import { createPush } from './gridsterPushing';
+import { GridsterPusher } from './gridsterPushPlan';
 import { GridsterUtils } from './gridsterUtils';
 
 type Direction = NonNullable<GridsterPlaceOptions['direction']>;
@@ -104,7 +105,7 @@ export class GridsterPlacer {
     };
     const mover = component ?? newcomer(gridster, $item, Object.isFrozen(item) ? { ...item } : item);
     const before = new Map([...gridster.grid, ...gridster.arriving].map(other => [other, placeOf(other.$item())]));
-    let push: GridsterPush | null = null;
+    let push: GridsterPusher | null = null;
     let saved = false;
     try {
       Object.assign($item, wanted);
@@ -168,11 +169,11 @@ export class GridsterPlacer {
   }
 
   /** pushes the items that are in the way: first in the direction given, then in the others */
-  private push(mover: GridsterItem, before: Map<GridsterItem, GridsterItemPlace>, first: Direction): GridsterPush | null {
+  private push(mover: GridsterItem, before: Map<GridsterItem, GridsterItemPlace>, first: Direction): GridsterPusher | null {
     const { gridster } = this;
     const others = new Map([...before].filter(([item]) => item !== mover));
     for (const direction of new Set<Direction>([first, 'down', 'right', 'left', 'up'])) {
-      const push = new GridsterPush(mover);
+      const push = createPush(mover);
       push.forced = push.silent = true;
       const from = { down: push.fromNorth, up: push.fromSouth, right: push.fromWest, left: push.fromEast }[direction];
       if (push.pushItems(from)) {

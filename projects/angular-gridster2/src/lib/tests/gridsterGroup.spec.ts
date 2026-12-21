@@ -36,6 +36,9 @@ class LayersGrid {
   items = signal<GridsterItemConfig[]>([]);
 }
 
+/** the push a test runs with, see newPush */
+let engine: GridsterConfig = {};
+afterEach(() => (engine = {}));
 let fixture: ComponentFixture<LayersGrid>;
 let host: LayersGrid;
 let grid: Gridster;
@@ -44,7 +47,7 @@ function setup(items: GridsterItemConfig[], options: GridsterConfig = {}): void 
   fixture = TestBed.createComponent(LayersGrid);
   host = fixture.componentInstance;
   host.items.set(items);
-  host.options.update(own => ({ ...own, ...options, draggable: { ...own.draggable, ...options.draggable } }));
+  host.options.update(own => ({ ...own, ...engine, ...options, draggable: { ...own.draggable, ...options.draggable } }));
   fixture.detectChanges();
   grid = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
   grid.api.calculateLayout();
@@ -359,23 +362,26 @@ describe('an item taken away that another one was moved for', () => {
     expect(host.changed).toEqual([1]);
   });
 
-  it('is not written to, or reported, when it was pushed by a resize', () => {
-    setup(
-      [
-        { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
-        { id: 2, x: 1, y: 0, cols: 2, rows: 1 }
-      ],
-      { pushItems: false, pushResizeItems: true }
-    );
-    const gone = host.items()[1];
-    key(1, ' ', true);
-    key(1, 'ArrowRight');
-    expect(component(2).$item()).toMatchObject({ x: 2, cols: 1 });
-    remove(2);
-    key(1, 'Enter');
-    expect(gone).toMatchObject({ x: 1, cols: 2 });
-    expect(host.changed).toEqual([1]);
-  });
+  for (const newPush of [false, true]) {
+    it(`is not written to, or reported, when it was pushed by a resize${newPush ? ', with newPush' : ''}`, () => {
+      engine = { newPush };
+      setup(
+        [
+          { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+          { id: 2, x: 1, y: 0, cols: 2, rows: 1 }
+        ],
+        { pushItems: false, pushResizeItems: true }
+      );
+      const gone = host.items()[1];
+      key(1, ' ', true);
+      key(1, 'ArrowRight');
+      expect(component(2).$item()).toMatchObject({ x: 2, cols: 1 });
+      remove(2);
+      key(1, 'Enter');
+      expect(gone).toMatchObject({ x: 1, cols: 2 });
+      expect(host.changed).toEqual([1]);
+    });
+  }
 
   it('takes its insert line with it when it goes while its stop callback has not decided', () => {
     setup(

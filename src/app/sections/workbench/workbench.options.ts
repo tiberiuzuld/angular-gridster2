@@ -345,6 +345,12 @@ export const groups: Group[] = [
         kind: 'switch'
       },
       {
+        path: 'newPush',
+        label: 'New push',
+        help: 'The new push, in place of the one of version 22.2 and before: it works the places of the items out anew at each step from where they were, and tries other places when the first ones leave no room. It swaps and makes items smaller (pushResizeItems) in the same plan. Faster in a large or full grid; the items can end at other places. The default in the next major version',
+        kind: 'switch'
+      },
+      {
         path: 'pushLine',
         label: 'Push line',
         help: 'With pushItems: the items further along the way of a pushed item move the same way by as many cells, also the ones beside its column or row, so they keep their place relative to it: as a row or a column added at that place. An item that cannot be pushed, or has no room, stays',

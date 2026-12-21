@@ -1,5 +1,6 @@
 import { Gridster } from './gridster';
 import { GridsterItem } from './gridsterItem';
+import { canBePushed, GridsterPusher } from './gridsterPushPlan';
 
 /**
  * A push gives up after this many tries. For each move of the pointer: with 100, most pushes in a full grid of 150
@@ -10,7 +11,10 @@ const MAX_STEPS = 300;
 /** the same for a call of the api, which pushes once */
 const MAX_STEPS_FORCED = 1000;
 
-/** see GridsterPush.snapshot() */
+/**
+ * see GridsterPush.snapshot()
+ * @deprecated with GridsterPush
+ */
 export type GridsterPushState = {
   items: GridsterItem[];
   paths: { x: number; y: number; step?: boolean; back?: boolean; went?: boolean }[][];
@@ -19,11 +23,12 @@ export type GridsterPushState = {
 };
 
 /**
- * Moves the items out of the way of a dragged or resized one.
- * @deprecated for apps: use updateItem(), addItem() or canPlace() of GridsterApi. The grid uses it itself; it will
- *   not be exported anymore in a later major version.
+ * The push of version 22.2 and before, which the grid uses without newPush: it moves the items step by step and
+ * keeps the way each went, to bring them back along it.
+ * @deprecated the grid pushes with GridsterPushPlan; apps place items with updateItem(), addItem() or canPlace() of
+ *   GridsterApi. GridsterPushPlan, see newPush, replaces it in the next major version.
  */
-export class GridsterPush {
+export class GridsterPush implements GridsterPusher {
   public fromSouth = 'fromSouth';
   public fromNorth = 'fromNorth';
   public fromEast = 'fromEast';
@@ -304,17 +309,9 @@ export class GridsterPush {
     return home.length > 0;
   }
 
-  /**
-   * An item pushes an item that can be dragged, or that says it can be pushed: an item that cannot be dragged
-   * stays in place, unless pushEnabled says otherwise. A grid that turns dragging off still pushes on resize (#507)
-   */
+  /** see canBePushed() of GridsterPushPlan */
   static canBePushed(item: GridsterItem): boolean {
-    // one that is not rendered yet can only be pushed by the api, which saves its place
-    if (item.gridster?.dragInProgress && item.gridster.arriving?.includes(item)) {
-      return false;
-    }
-    const $item = item.$item();
-    return $item.pushEnabled ?? $item.dragEnabled !== false;
+    return canBePushed(item);
   }
 
   /** tells the app about each item that shows at another place since the last report, see GridsterItem.pushed() */

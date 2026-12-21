@@ -38,14 +38,21 @@ in `e2e/README.md`.
 - `gridster.ts` is the grid component. It owns the layout (`calculateLayout`), the list of item components
   (`grid`), collision checks (`checkCollision`, `findItemWithItem`) and the preview.
 - `gridsterItem.ts` is an item. Each item has a `GridsterDraggable`, a `GridsterResizable` and a
-  `GridsterItemKeyboard`; these make a `GridsterPush`, `GridsterPushResize` or `GridsterSwap` for the time of
+  `GridsterItemKeyboard`; these make a push (`createPush()`), `GridsterPushResize` or `GridsterSwap` for the time of
   one drag or resize.
 - `gridsterConfig.ts` has the types of the options, `gridsterConfig.constant.ts` their defaults. The grid merges
   the two into `gridster.$options()`. Callbacks are read from the raw `gridster.options()`.
 - `gridsterItemConfig.ts` is the type of an item of the app. `item()` is the app's object, `$item()` the copy
   the grid works on during a drag; the grid writes `x`, `y`, `cols`, `rows` back into the app's object.
-- `gridsterPlacer.ts` is `updateItem`, `addItem` and `canPlace` of the api: it pushes with `GridsterPush` and saves all
-  of it or nothing.
+- The push: `gridsterPushLayout.ts` (`planPush`) works out the places of all the items for where the moved one is,
+  as a pure function of rectangles; `gridsterPushPlan.ts` (`GridsterPushPlan`) does that at each step of a drag or
+  resize and moves the components. `createPush()` in `gridsterPushing.ts` gives it with the `newPush` option, or
+  the old `GridsterPush`, the default until the next major version: the types of the push of an item stay those of
+  `GridsterPush` until then. With `newPush` the plan also swaps (`swap`) and makes items smaller
+  (`pushResizeItems`), and `GridsterSwap` and `GridsterPushResize` are no-op stand-ins (`createSwap()`,
+  `createPushResize()`). The push, swap and resize specs run with both.
+- `gridsterPlacer.ts` is `updateItem`, `addItem` and `canPlace` of the api: it pushes with `createPush()` and saves
+  all of it or nothing.
 - Other parts, each owned by the grid: `gridsterCompact`, `gridsterEmptyCell` (clicks, drops and drags on free
   cells), `gridsterSelection`, `gridsterRenderer`, `gridsterScroll` (auto-scroll during a drag),
   `gridsterDragOut` and `gridsterGuest` (an item dragged over a grid it is not in).

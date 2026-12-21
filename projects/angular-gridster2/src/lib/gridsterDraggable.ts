@@ -6,7 +6,9 @@ import { DragOutDrop, GridsterDragOut, moveToGrid, roomIn } from './gridsterDrag
 import { GridsterItem } from './gridsterItem';
 import type { GridsterItemConfig } from './gridsterItemConfig';
 import type { KeyboardInteraction } from './gridsterKeyboard';
+import { createPush, createSwap } from './gridsterPushing';
 import { GridsterPush } from './gridsterPush';
+import { canBePushed } from './gridsterPushPlan';
 import { cancelScroll, pushedPointer, scroll, updateScrollPush } from './gridsterScroll';
 import { GridsterSwap } from './gridsterSwap';
 import { GridsterUtils } from './gridsterUtils';
@@ -215,8 +217,8 @@ export class GridsterDraggable implements KeyboardInteraction {
     this.gridster.previewStyle(true);
     this.collision = false;
     this.insert = null;
-    this.push = new GridsterPush(this.gridsterItem, true);
-    this.swap = new GridsterSwap(this.gridsterItem);
+    this.push = createPush(this.gridsterItem, true, 'drag');
+    this.swap = createSwap(this.gridsterItem);
     this.startGroup();
     this.push.companions = new Set(this.followers.map(follower => follower.item));
     this.gridster.dragInProgress = true;
@@ -821,7 +823,7 @@ export class GridsterDraggable implements KeyboardInteraction {
     } else {
       $item.x = this.positionXBackup;
       $item.y = this.positionYBackup;
-      if (over !== true && GridsterPush.canBePushed(over)) {
+      if (over !== true && canBePushed(over)) {
         this.insert = this.insertBeside(over.$item(), cell);
       }
     }

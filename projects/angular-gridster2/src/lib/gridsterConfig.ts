@@ -260,6 +260,16 @@ export type GridsterConfig = {
    * that place. Each as far as it can: an item that cannot be pushed, or has no room, stays.
    */
   pushLine?: boolean;
+  /**
+   * The new push, in place of the one of version 22.2 and before: it works the places of the items out anew at each
+   * step from where they were, and tries other places for them when the first ones leave no room, where the old one
+   * moves them step by step, with a limit of tries, and brings them back along the way each went. It is faster in a
+   * large or full grid, and the items can end at other places. It also swaps, see swap, and makes items smaller, see
+   * pushResizeItems, in the same plan: an item the moved one swaps with, or makes smaller, can push others. The
+   * default in the next major version; with it, the push of an item's drag and resize is a GridsterPushPlan, not a
+   * GridsterPush, and its swap and pushResize do nothing.
+   */
+  newPush?: boolean;
   pushResizeItems?: boolean;
   displayGrid?: displayGrids;
   disableWindowResize?: boolean;

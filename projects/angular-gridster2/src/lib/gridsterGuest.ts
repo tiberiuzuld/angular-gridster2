@@ -2,7 +2,8 @@ import type { Gridster } from './gridster';
 import { DirTypes } from './gridsterConfig';
 import type { GridsterItem } from './gridsterItem';
 import type { GridsterItemConfig, GridsterItemPlace } from './gridsterItemConfig';
-import { GridsterPush } from './gridsterPush';
+import { createPush } from './gridsterPushing';
+import { GridsterPusher } from './gridsterPushPlan';
 
 type Pointer = Pick<MouseEvent, 'clientX' | 'clientY'>;
 
@@ -25,7 +26,7 @@ export class GridsterGuest {
   placed = false;
   /** the item as an item of the grid, for a push: all there is of it is where it is */
   private readonly guest: GridsterItem;
-  private readonly push: GridsterPush;
+  private readonly push: GridsterPusher;
   private lastPointer: Pointer | null = null;
   private ended = false;
 
@@ -35,7 +36,7 @@ export class GridsterGuest {
     readonly item: GridsterItemConfig
   ) {
     this.guest = { $item: () => item, gridster } as unknown as GridsterItem;
-    this.push = new GridsterPush(this.guest, true);
+    this.push = createPush(this.guest, true);
     gridster.dragInProgress = true;
   }
 

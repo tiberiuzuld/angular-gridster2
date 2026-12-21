@@ -102,6 +102,7 @@ The ones most setups start from:
 | `draggable.keyboard`, `resizable.keyboard`    | a focused item is moved and resized with the keyboard                   |
 | `pushItems`, `swap`, `compactType`            | what the other items do as one moves                                    |
 | `pushBackPartially`, `pushLine`               | with `pushItems`: pushed items come back cell by cell, or move as a row |
+| `newPush`                                     | the new push, see below                                                 |
 | `draggable.insertLine`                        | nothing moves during a drag: a line shows where the item goes           |
 | `selectable.enabled`                          | items are selected with a press, or with Space on a focused item        |
 | `minCols`, `maxCols`, `minRows`, `maxRows`    | the size of the grid in cells                                           |
@@ -187,6 +188,20 @@ result says.
 
 This replaces `new GridsterPush(itemComponent)` in apps: `GridsterPush`, `GridsterPushResize` and `GridsterSwap` still
 work, but are deprecated.
+
+### The push
+
+`newPush: true` turns on the new push, which is the default in the next major version. At each step of a drag or a
+resize it works the places of the items out anew from where they were when it started: an item goes home as soon as
+it can, and the push finds room for all the items at once: when one has none, those before it try other places, as
+far as a limit of tries for one step. In a grid that pushes only up and down, the items an item is dragged past move
+into the cells it left, as in a list. It is faster than the push before it in a large or full grid, where that one
+gives up, and the items can end at other places. The swap (`swap`, `swapMultiple`) and the items made smaller by a
+resize (`pushResizeItems`) are part of the same plan: what makes room can push other items.
+
+With it the `push` of an item's `drag` and `resize` is a `GridsterPushPlan`: it has the methods of `GridsterPush`,
+which it is typed as until the next major version, but not its fields, and what its `snapshot()` holds is for its
+`restore()` only. The `swap` of a drag and the `pushResize` of a resize do nothing: the push does their work.
 
 ### Two grids that exchange items
 

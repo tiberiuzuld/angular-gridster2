@@ -34,13 +34,16 @@ class OptionsGrid {
   pushes: { x: number; y: number }[] = [];
 }
 
+/** the push a test runs with, see newPush */
+let engine: GridsterConfig = {};
+afterEach(() => (engine = {}));
 let fixture: ComponentFixture<OptionsGrid>;
 let grid: Gridster;
 
 function setup(items: GridsterItemConfig[], options: GridsterConfig = {}): GridsterItem[] {
   fixture = TestBed.createComponent(OptionsGrid);
   fixture.componentInstance.items.set(items);
-  fixture.componentInstance.options.update(own => ({ ...own, ...options, draggable: { ...own.draggable, ...options.draggable } }));
+  fixture.componentInstance.options.update(own => ({ ...own, ...engine, ...options, draggable: { ...own.draggable, ...options.draggable } }));
   fixture.detectChanges();
   grid = fixture.debugElement.query(By.directive(Gridster)).componentInstance;
   grid.api.calculateLayout();
@@ -168,32 +171,35 @@ describe('the options of a drag', () => {
     expect(pushed).not.toHaveBeenCalled();
   });
 
-  it('keeps an item with pushEnabled false from pushResizeItems', () => {
-    const [resized, kept] = setup(
-      [
-        { x: 0, y: 0, cols: 1, rows: 1 },
-        { x: 1, y: 0, cols: 2, rows: 1, pushEnabled: false }
-      ],
-      { pushItems: false, pushResizeItems: true, resizable: { enabled: true, keyboard: true } }
-    );
-    resized.el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true, bubbles: true, cancelable: true }));
-    press(resized, 'ArrowRight');
-    expect(kept.$item()).toEqual(expect.objectContaining({ x: 1, cols: 2 }));
-    expect(resized.$item().cols).toBe(1);
+  for (const newPush of [false, true]) {
+    it(`keeps an item with pushEnabled false from pushResizeItems${newPush ? ', with newPush' : ''}`, () => {
+      engine = { newPush };
+      const [resized, kept] = setup(
+        [
+          { x: 0, y: 0, cols: 1, rows: 1 },
+          { x: 1, y: 0, cols: 2, rows: 1, pushEnabled: false }
+        ],
+        { pushItems: false, pushResizeItems: true, resizable: { enabled: true, keyboard: true } }
+      );
+      resized.el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true, bubbles: true, cancelable: true }));
+      press(resized, 'ArrowRight');
+      expect(kept.$item()).toEqual(expect.objectContaining({ x: 1, cols: 2 }));
+      expect(resized.$item().cols).toBe(1);
 
-    // an item that cannot be dragged is still made smaller, as before pushEnabled
-    const [grows, shrinks] = setup(
-      [
-        { x: 0, y: 0, cols: 1, rows: 1 },
-        { x: 1, y: 0, cols: 2, rows: 1, dragEnabled: false }
-      ],
-      { pushItems: false, pushResizeItems: true, resizable: { enabled: true, keyboard: true } }
-    );
-    grows.el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true, bubbles: true, cancelable: true }));
-    press(grows, 'ArrowRight');
-    expect(shrinks.$item()).toEqual(expect.objectContaining({ x: 2, cols: 1 }));
-    expect(grows.$item().cols).toBe(2);
-  });
+      // an item that cannot be dragged is still made smaller, as before pushEnabled
+      const [grows, shrinks] = setup(
+        [
+          { x: 0, y: 0, cols: 1, rows: 1 },
+          { x: 1, y: 0, cols: 2, rows: 1, dragEnabled: false }
+        ],
+        { pushItems: false, pushResizeItems: true, resizable: { enabled: true, keyboard: true } }
+      );
+      grows.el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', shiftKey: true, bubbles: true, cancelable: true }));
+      press(grows, 'ArrowRight');
+      expect(shrinks.$item()).toEqual(expect.objectContaining({ x: 2, cols: 1 }));
+      expect(grows.$item().cols).toBe(2);
+    });
+  }
 
   it('tells nothing about a pushed item taken away during the drag', () => {
     const pushed = vi.fn();

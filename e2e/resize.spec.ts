@@ -1,26 +1,28 @@
 import { test } from '@playwright/test';
 import { check, fixedGrid, grid, item, items, overlaps, setup, announced, settled } from './helpers';
 
-test('resize from the south-east handle (#994, push resize rows fix)', async ({ page }) => {
-  await setup(page, fixedGrid({ pushResizeItems: true }), [
-    { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
-    { id: 2, x: 1, y: 0, cols: 1, rows: 2 }
-  ]);
-  const it = await item(page, 1);
-  await page.mouse.move(it.rect.right - 3, it.rect.bottom - 3);
-  await page.mouse.down();
-  await page.mouse.move(it.rect.right + 107, it.rect.bottom + 107, { steps: 10 });
-  await page.mouse.up();
-  await page.waitForTimeout(400);
-  const after = await items(page);
-  const a = after.find(i => i.id === 1)!;
-  check('resize grows by one column and row', a.cols === 2 && a.rows === 2, a);
-  check(
-    'resize leaves no overlap',
-    !overlaps(after).length,
-    after.map(i => [i.id, i.x, i.y, i.cols, i.rows])
-  );
-});
+for (const newPush of [false, true]) {
+  test(`resize from the south-east handle (#994, push resize rows fix)${newPush ? ', with newPush' : ''}`, async ({ page }) => {
+    await setup(page, fixedGrid({ newPush, pushResizeItems: true }), [
+      { id: 1, x: 0, y: 0, cols: 1, rows: 1 },
+      { id: 2, x: 1, y: 0, cols: 1, rows: 2 }
+    ]);
+    const it = await item(page, 1);
+    await page.mouse.move(it.rect.right - 3, it.rect.bottom - 3);
+    await page.mouse.down();
+    await page.mouse.move(it.rect.right + 107, it.rect.bottom + 107, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const after = await items(page);
+    const a = after.find(i => i.id === 1)!;
+    check('resize grows by one column and row', a.cols === 2 && a.rows === 2, a);
+    check(
+      'resize leaves no overlap',
+      !overlaps(after).length,
+      after.map(i => [i.id, i.x, i.y, i.cols, i.rows])
+    );
+  });
+}
 
 test('#784: an item touching the bottom edge does not keep shrinking while the pointer rests', async ({ page }) => {
   for (const outerMargin of [true, false]) {
@@ -186,55 +188,60 @@ test('#404: a resize blocked by an item stops against it, in a grid of small cel
   check('with no overlap', !overlaps(after).length, overlaps(after));
 });
 
-test('#726: with resizeNeighbours the item beside a resized one takes the room it leaves, and gives it back', async ({ page }) => {
-  await setup(
-    page,
-    fixedGrid({
-      pushItems: false,
-      pushResizeItems: true,
-      resizeNeighbours: true,
-      resizable: { enabled: true, delayStart: 0, handles: { s: false, e: true, n: false, w: true, se: false, ne: false, sw: false, nw: false } }
-    }),
-    [
-      { id: 1, x: 0, y: 0, cols: 3, rows: 2 },
-      { id: 2, x: 3, y: 0, cols: 3, rows: 2 }
-    ]
-  );
-  const sizes = async () =>
-    (await items(page))
-      .slice()
-      .sort((a, b) => a.id - b.id)
-      .map(i => `${i.id}:${i.x} ${i.cols}`)
-      .join(' | ');
-  const g = await grid(page);
-  const one = await item(page, 1);
-  const edge = { x: one.rect.right - 3, y: one.rect.top + one.rect.height / 2 };
+for (const newPush of [false, true]) {
+  test(`#726: with resizeNeighbours the item beside a resized one takes the room it leaves, and gives it back${newPush ? ', with newPush' : ''}`, async ({
+    page
+  }) => {
+    await setup(
+      page,
+      fixedGrid({
+        newPush,
+        pushItems: false,
+        pushResizeItems: true,
+        resizeNeighbours: true,
+        resizable: { enabled: true, delayStart: 0, handles: { s: false, e: true, n: false, w: true, se: false, ne: false, sw: false, nw: false } }
+      }),
+      [
+        { id: 1, x: 0, y: 0, cols: 3, rows: 2 },
+        { id: 2, x: 3, y: 0, cols: 3, rows: 2 }
+      ]
+    );
+    const sizes = async () =>
+      (await items(page))
+        .slice()
+        .sort((a, b) => a.id - b.id)
+        .map(i => `${i.id}:${i.x} ${i.cols}`)
+        .join(' | ');
+    const g = await grid(page);
+    const one = await item(page, 1);
+    const edge = { x: one.rect.right - 3, y: one.rect.top + one.rect.height / 2 };
 
-  // the right edge of the first item, a column and a half to the left
-  await page.mouse.move(edge.x, edge.y);
-  await page.mouse.down();
-  await page.mouse.move(edge.x - 1.5 * g.curColWidth, edge.y, { steps: 12 });
-  await page.waitForTimeout(100);
-  check('during the resize the item beside it has the columns it left', (await sizes()) === '1:0 2 | 2:2 4', await sizes());
-  // it moves to its new size with a transition
-  await settled(page);
-  const shown = await item(page, 2);
-  const first = await item(page, 1);
-  check(
-    'and is drawn up to the cells of the resized item',
-    Math.abs(shown.rect.left - (one.rect.left + 2 * g.curColWidth)) < 2 && first.rect.right <= shown.rect.left + 1,
-    {
-      first: first.rect,
-      shown: shown.rect
-    }
-  );
+    // the right edge of the first item, a column and a half to the left
+    await page.mouse.move(edge.x, edge.y);
+    await page.mouse.down();
+    await page.mouse.move(edge.x - 1.5 * g.curColWidth, edge.y, { steps: 12 });
+    await page.waitForTimeout(100);
+    check('during the resize the item beside it has the columns it left', (await sizes()) === '1:0 2 | 2:2 4', await sizes());
+    // it moves to its new size with a transition
+    await settled(page);
+    const shown = await item(page, 2);
+    const first = await item(page, 1);
+    check(
+      'and is drawn up to the cells of the resized item',
+      Math.abs(shown.rect.left - (one.rect.left + 2 * g.curColWidth)) < 2 && first.rect.right <= shown.rect.left + 1,
+      {
+        first: first.rect,
+        shown: shown.rect
+      }
+    );
 
-  // and on to the right, past where it started
-  await page.mouse.move(edge.x + g.curColWidth, edge.y, { steps: 12 });
-  await page.waitForTimeout(100);
-  check('moved back past its start, the edge makes the item beside it smaller', (await sizes()) === '1:0 4 | 2:4 2', await sizes());
-  await page.mouse.up();
-  await settled(page);
-  check('the drop keeps both', (await sizes()) === '1:0 4 | 2:4 2', await sizes());
-  check('with no overlap', !overlaps(await items(page)).length, overlaps(await items(page)));
-});
+    // and on to the right, past where it started
+    await page.mouse.move(edge.x + g.curColWidth, edge.y, { steps: 12 });
+    await page.waitForTimeout(100);
+    check('moved back past its start, the edge makes the item beside it smaller', (await sizes()) === '1:0 4 | 2:4 2', await sizes());
+    await page.mouse.up();
+    await settled(page);
+    check('the drop keeps both', (await sizes()) === '1:0 4 | 2:4 2', await sizes());
+    check('with no overlap', !overlaps(await items(page)).length, overlaps(await items(page)));
+  });
+}

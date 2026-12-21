@@ -5,6 +5,7 @@ import { DirTypes } from './gridsterConfig';
 import { GridsterItem } from './gridsterItem';
 import type { KeyboardInteraction } from './gridsterKeyboard';
 import { GridsterItemConfig, ResizableHandles } from './gridsterItemConfig';
+import { createPush, createPushResize } from './gridsterPushing';
 import { GridsterPush } from './gridsterPush';
 import { GridsterPushResize } from './gridsterPushResize';
 import { GridsterResizeEventType } from './gridsterResizeEventType';
@@ -190,8 +191,8 @@ export class GridsterResizable implements KeyboardInteraction {
     this.minWidth = this.gridster.positionXToPixels(this.gridsterItem.$item().minItemCols || $options.minItemCols) - this.margin;
     this.gridster.movingItem = this.gridsterItem.$item();
     this.gridster.previewStyle();
-    this.push = new GridsterPush(this.gridsterItem);
-    this.pushResize = new GridsterPushResize(this.gridsterItem);
+    this.push = createPush(this.gridsterItem, false, 'resize');
+    this.pushResize = createPushResize(this.gridsterItem);
     this.startGroup();
     this.neighbours = new GridsterResizeNeighbours(this.gridsterItem, this.gridster);
     this.neighbours.begin();

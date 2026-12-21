@@ -171,6 +171,27 @@ test('#941: with pushDirections north/south only, a stacked item moves up past i
   check('the 4th and 3rd items swap', after === '0,1,3,2,4', after);
 });
 
+test('with newPush, an item dragged fast onto another one moves into the cells the dragged item left, as in a list', async ({ page }) => {
+  // a column with pushDirections north/south only: the 1-row item at the top, a 3-row item at rows 2-4
+  const options = fixedGrid({ newPush: true, minRows: 5, maxRows: 5, pushDirections: { north: true, south: true, east: false, west: false } });
+  await setup(page, options, [
+    { id: 1, x: 0, y: 0, cols: 2, rows: 1 },
+    { id: 2, x: 0, y: 2, cols: 2, rows: 3 }
+  ]);
+  const p = await press(page, 1);
+  // one move of the pointer, 4 rows down
+  await page.mouse.move(p.x, p.y + 440, { steps: 1 });
+  await page.waitForTimeout(100);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  const after = (await items(page))
+    .sort((a, b) => a.id - b.id)
+    .map(i => i.y)
+    .join(',');
+  // the push before it stops the dragged item at row 1, above the other one (#404)
+  check('the other item moves up and the dragged one takes the bottom row', after === '4,1', after);
+});
+
 test('#1012: an item taller than the visible grid can be dragged up', async ({ page }) => {
   await setup(
     page,
@@ -275,20 +296,22 @@ test('#794: dragging up in a scrolled scrollVertical grid does not shrink the gr
 });
 
 // #882: a tall item dragged one row down over a short one swaps with it, without waiting for a full row of its height
-test('a tall item swaps with a short one as soon as both fit (#882)', async ({ page }) => {
-  await setup(page, fixedGrid({ pushItems: false, swap: true }), [
-    { id: 1, x: 0, y: 0, cols: 1, rows: 2 },
-    { id: 2, x: 0, y: 2, cols: 1, rows: 1 }
-  ]);
-  const p = await press(page, 1);
-  await page.mouse.move(p.x, p.y + 110, { steps: 10 });
-  await page.mouse.up();
-  await page.waitForTimeout(400);
-  const list = await items(page);
-  const rows = list.sort((a, b) => a.id - b.id).map(i => i.y);
-  check('the tall item is one row down and the short one above it', rows[0] === 1 && rows[1] === 0, rows);
-  check('no overlap', !overlaps(list).length, overlaps(list));
-});
+for (const newPush of [false, true]) {
+  test(`a tall item swaps with a short one as soon as both fit (#882)${newPush ? ', with newPush' : ''}`, async ({ page }) => {
+    await setup(page, fixedGrid({ newPush, pushItems: false, swap: true }), [
+      { id: 1, x: 0, y: 0, cols: 1, rows: 2 },
+      { id: 2, x: 0, y: 2, cols: 1, rows: 1 }
+    ]);
+    const p = await press(page, 1);
+    await page.mouse.move(p.x, p.y + 110, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const list = await items(page);
+    const rows = list.sort((a, b) => a.id - b.id).map(i => i.y);
+    check('the tall item is one row down and the short one above it', rows[0] === 1 && rows[1] === 0, rows);
+    check('no overlap', !overlaps(list).length, overlaps(list));
+  });
+}
 
 test('#615: an item whose geometry is in getters and setters drags, and the new place reaches the object behind them', async ({ page }) => {
   await setup(page, fixedGrid(), null, '', { height: '600px', width: '900px' });
@@ -731,40 +754,42 @@ test('#763: the items of the focused layer are above the others, where a press r
   );
 });
 
-test('#689: an item dragged onto several items changes places with all of them', async ({ page }) => {
-  await setup(
-    page,
-    fixedGrid({ swap: true, swapMultiple: true, pushItems: false, draggable: { enabled: true, delayStart: 0, ignoreContent: false } }),
-    [
-      { id: 1, x: 0, y: 0, cols: 2, rows: 1 },
-      { id: 2, x: 0, y: 1, cols: 1, rows: 1 },
-      { id: 3, x: 1, y: 1, cols: 1, rows: 1 },
-      { id: 4, x: 3, y: 0, cols: 1, rows: 1 }
-    ]
-  );
-  const places = async () =>
-    (await items(page))
-      .slice()
-      .sort((a, b) => a.id - b.id)
-      .map(i => `${i.id}:${i.x},${i.y}`)
-      .join(' ');
-  const g = await grid(page);
-  const p = await press(page, 1);
-  await page.mouse.move(p.x, p.y + g.curRowHeight, { steps: 10 });
-  await page.waitForTimeout(100);
-  check('during the drag both items are where the dragged one was, in their order', (await places()) === '1:0,1 2:0,0 3:1,0 4:3,0', await places());
-  await page.mouse.up();
-  await settled(page);
-  check('and the drop keeps it', (await places()) === '1:0,1 2:0,0 3:1,0 4:3,0', await places());
-  check('with no overlap', !overlaps(await items(page)).length, overlaps(await items(page)));
+for (const newPush of [false, true]) {
+  test(`#689: an item dragged onto several items changes places with all of them${newPush ? ', with newPush' : ''}`, async ({ page }) => {
+    await setup(
+      page,
+      fixedGrid({ newPush, swap: true, swapMultiple: true, pushItems: false, draggable: { enabled: true, delayStart: 0, ignoreContent: false } }),
+      [
+        { id: 1, x: 0, y: 0, cols: 2, rows: 1 },
+        { id: 2, x: 0, y: 1, cols: 1, rows: 1 },
+        { id: 3, x: 1, y: 1, cols: 1, rows: 1 },
+        { id: 4, x: 3, y: 0, cols: 1, rows: 1 }
+      ]
+    );
+    const places = async () =>
+      (await items(page))
+        .slice()
+        .sort((a, b) => a.id - b.id)
+        .map(i => `${i.id}:${i.x},${i.y}`)
+        .join(' ');
+    const g = await grid(page);
+    const p = await press(page, 1);
+    await page.mouse.move(p.x, p.y + g.curRowHeight, { steps: 10 });
+    await page.waitForTimeout(100);
+    check('during the drag both items are where the dragged one was, in their order', (await places()) === '1:0,1 2:0,0 3:1,0 4:3,0', await places());
+    await page.mouse.up();
+    await settled(page);
+    check('and the drop keeps it', (await places()) === '1:0,1 2:0,0 3:1,0 4:3,0', await places());
+    check('with no overlap', !overlaps(await items(page)).length, overlaps(await items(page)));
 
-  // and back: one of the two is dragged up, onto the wide item, which cannot go where a narrow one was
-  const q = await press(page, 1);
-  await page.mouse.move(q.x, q.y - g.curRowHeight, { steps: 10 });
-  await page.mouse.up();
-  await settled(page);
-  check('the wide item dragged back gives both their places back', (await places()) === '1:0,0 2:0,1 3:1,1 4:3,0', await places());
-});
+    // and back: one of the two is dragged up, onto the wide item, which cannot go where a narrow one was
+    const q = await press(page, 1);
+    await page.mouse.move(q.x, q.y - g.curRowHeight, { steps: 10 });
+    await page.mouse.up();
+    await settled(page);
+    check('the wide item dragged back gives both their places back', (await places()) === '1:0,0 2:0,1 3:1,1 4:3,0', await places());
+  });
+}
 
 test('#387: with dragGrowThreshold the grid adds a row before the dragged item takes cells in it', async ({ page }) => {
   const options = (dragGrowThreshold: number) =>
