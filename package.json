@@ -65,15 +65,15 @@
     "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "angular-cli-ghpages": "3.1.2",
-    "angular-eslint": "22.8.0",
+    "angular-eslint": "22.9.0",
     "eslint": "10.17.0",
     "husky": "9.1.7",
     "jsdom": "31.3.0",
-    "lint-staged": "17.7.0",
+    "lint-staged": "17.7.1",
     "ng-packagr": "22.3.0",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.76.0",
+    "typescript-eslint": "8.77.0",
     "vitest": "5.1.2"
   },
   "commitlint": {
