@@ -195,9 +195,10 @@ work, but are deprecated.
 resize it works the places of the items out anew from where they were when it started: an item goes home as soon as
 it can, and the push finds room for all the items at once: when one has none, those before it try other places, as
 far as a limit of tries for one step. In a grid that pushes only up and down, the items an item is dragged past move
-into the cells it left, as in a list. It is faster than the push before it in a large or full grid, where that one
-gives up, and the items can end at other places. The swap (`swap`, `swapMultiple`) and the items made smaller by a
-resize (`pushResizeItems`) are part of the same plan: what makes room can push other items.
+into the cells it left, as in a list. The items can end at other places than with the push before it. It is faster
+in most grids with free cells, and slower in a large grid without any, where the one before it gives up sooner. The
+swap (`swap`, `swapMultiple`) and the items made smaller by a resize (`pushResizeItems`) are part of the same plan:
+what makes room can push other items.
 
 With it the `push` of an item's `drag` and `resize` is a `GridsterPushPlan`: it has the methods of `GridsterPush`,
 which it is typed as until the next major version, but not its fields, and what its `snapshot()` holds is for its

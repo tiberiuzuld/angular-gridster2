@@ -347,7 +347,7 @@ export const groups: Group[] = [
       {
         path: 'newPush',
         label: 'New push',
-        help: 'The new push, in place of the one of version 22.2 and before: it works the places of the items out anew at each step from where they were, and tries other places when the first ones leave no room. It swaps and makes items smaller (pushResizeItems) in the same plan. Faster in a large or full grid; the items can end at other places. The default in the next major version',
+        help: 'The new push, in place of the one of version 22.2 and before: it works the places of the items out anew at each step from where they were, and tries other places when the first ones leave no room. It swaps and makes items smaller (pushResizeItems) in the same plan. The items can end at other places. Faster in most grids with free cells, slower in a large grid without any. The default in the next major version',
         kind: 'switch'
       },
       {
