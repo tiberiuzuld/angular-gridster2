@@ -96,20 +96,28 @@
     "angular-gridster2": {
       "projectType": "library",
       "root": "projects/angular-gridster2",
-      "sourceRoot": "projects/angular-gridster2/src",
+      "sourceRoot": "projects/angular-gridster2",
       "prefix": "gridster",
       "architect": {
         "build": {
-          "builder": "@angular/build:ng-packagr",
+          "builder": "@angular/build:library",
           "configurations": {
             "production": {
               "tsConfig": "projects/angular-gridster2/tsconfig.lib.prod.json"
             },
             "development": {
-              "tsConfig": "projects/angular-gridster2/tsconfig.lib.json"
+              "compilationMode": "full"
             }
           },
-          "defaultConfiguration": "production"
+          "defaultConfiguration": "production",
+          "options": {
+            "tsConfig": "projects/angular-gridster2/tsconfig.lib.json",
+            "outputPath": "dist/angular-gridster2",
+            "assets": [
+              { "glob": "LICENSE", "input": ".", "output": "." },
+              { "glob": "README.md", "input": ".", "output": "." }
+            ]
+          }
         },
         "test": {
           "builder": "@angular/build:unit-test",

@@ -97,6 +97,9 @@ The component also has a small part for the browser tests: the `options` and `da
 - The version is in two files: `package.json` and `projects/angular-gridster2/package.json`. A release is a
   `v*` tag; releases are immutable, so a version that failed to publish cannot be used again.
 - `Fixes #n` in a commit message closes the issue when it reaches `master`.
+- The library builds with `@angular/build:library` (not ng-packagr): its entry point is `exports` in
+  `projects/angular-gridster2/package.json`, and `assets` in `angular.json` copy the root `LICENSE` and
+  `README.md` into the package. The code imports nothing from `tslib`, so the package does not depend on it.
 
 ## Commits
 
