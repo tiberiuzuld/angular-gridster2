@@ -832,13 +832,28 @@ export class GridsterResizable implements KeyboardInteraction {
     this.setItemWidth(this.width);
   };
 
+  /**
+   * The columns a width takes, or the line after the last column of an item that ends there. Up to maxCols: the
+   * limit of pixelsToPositionX() is the last column an item can start in, one less (#1048).
+   */
+  private columnsTo(pixels: number): number {
+    return Math.min(this.gridster.pixelsToPositionX(pixels, Math.ceil, true), this.gridster.$options().maxCols);
+  }
+
+  /** the rows a height takes, or the line after the last row of an item, see columnsTo() */
+  private rowsTo(pixels: number): number {
+    return Math.min(this.gridster.pixelsToPositionY(pixels, Math.ceil, true), this.gridster.$options().maxRows);
+  }
+
   private getNewSouthPosition = (e: MouseEvent): number => {
     this.height = e.clientY + this.offsetTop - this.diffBottom - this.top;
     if (this.minHeight > this.height) {
       this.height = this.minHeight;
     }
-    this.bottom = this.top + this.height;
     const $options = this.gridster.$options();
+    // no further than the last row: past it the item would be drawn out of the grid
+    this.bottom = Math.min(this.top + this.height, this.gridster.positionYToPixels($options.maxRows) - this.margin);
+    this.height = this.bottom - this.top;
     if ($options.enableBoundaryControl) {
       const margin = this.outerMarginBottom ?? this.margin;
       const box = this.gridster.el.getBoundingClientRect();
@@ -846,7 +861,7 @@ export class GridsterResizable implements KeyboardInteraction {
       this.height = this.bottom - this.top;
     }
     const marginBottom = $options.pushItems ? 0 : this.margin;
-    return this.gridster.pixelsToPositionY(this.bottom + marginBottom, Math.ceil);
+    return this.rowsTo(this.bottom + marginBottom);
   };
 
   private handleSouth = (e: MouseEvent): void => {
@@ -870,7 +885,9 @@ export class GridsterResizable implements KeyboardInteraction {
     if (this.minWidth > this.width) {
       this.width = this.minWidth;
     }
-    this.right = this.left + this.width;
+    // no further than the last column: past it the item would be drawn out of the grid
+    this.right = Math.min(this.left + this.width, this.gridster.positionXToPixels($options.maxCols) - this.margin);
+    this.width = this.right - this.left;
     if ($options.enableBoundaryControl) {
       const margin = this.outerMarginRight ?? this.margin;
       const box = this.gridster.el.getBoundingClientRect();
@@ -878,7 +895,7 @@ export class GridsterResizable implements KeyboardInteraction {
       this.width = this.right - this.left;
     }
     const marginRight = $options.pushItems ? 0 : this.margin;
-    return this.gridster.pixelsToPositionX(this.right + marginRight, Math.ceil);
+    return this.columnsTo(this.right + marginRight);
   };
 
   private handleEast = (e: MouseEvent): void => {
@@ -1219,13 +1236,61 @@ export class GridsterResizable implements KeyboardInteraction {
 
     $item.x = this.gridster.pixelsToPositionX(this.left + marginLeft, Math.floor);
     $item.y = this.gridster.pixelsToPositionY(this.top + marginTop, Math.floor);
-    $item.cols = this.gridster.pixelsToPositionX(this.width + marginRight, Math.ceil);
-    $item.rows = this.gridster.pixelsToPositionY(this.height + marginBottom, Math.ceil);
+    $item.cols = this.columnsTo(this.width + marginRight);
+    $item.rows = this.rowsTo(this.height + marginBottom);
+    this.limitRatio(aspectRatio);
 
     // Update visual dimensions
     this.setItemTop(this.top);
     this.setItemLeft(this.left);
     this.setItemWidth(this.width);
     this.setItemHeight(this.height);
+  }
+
+  /**
+   * An item with an aspect ratio at the edge of the grid takes the largest size of its ratio that has room from
+   * the edges the handle does not move. The side worked out from the other one can end out of the grid, or a
+   * cell off the ratio: the pointer going on would not mend that, as the edge stops at the last cell (#1048).
+   */
+  private limitRatio(aspectRatio: number): void {
+    const $options = this.gridster.$options();
+    const $item = this.gridsterItem.$item();
+    const { west, north } = this.resizeEventScrollType;
+    const from = this.itemBackup;
+    const right = from.x + from.cols;
+    const bottom = from.y + from.rows;
+    const maxCols = west ? right : $options.maxCols - from.x;
+    const maxRows = north ? bottom : $options.maxRows - from.y;
+    if ($item.cols < maxCols && $item.rows < maxRows) {
+      return;
+    }
+
+    let { cols, rows } = from;
+    for (let size = Math.min($item.rows, maxRows); size > 0; size--) {
+      const width = Math.round(size * aspectRatio);
+      // the ratio as checkGridCollision() reads it
+      if (width <= Math.min($item.cols, maxCols) && width / size === aspectRatio) {
+        // made smaller, the item keeps its size until the pointer is at the next one, as away from the edge
+        if (size >= rows || (width === $item.cols && size === $item.rows)) {
+          cols = width;
+          rows = size;
+        }
+        break;
+      }
+    }
+    $item.cols = cols;
+    $item.rows = rows;
+    $item.x = west ? right - cols : from.x;
+    $item.y = north ? bottom - rows : from.y;
+
+    // and it is drawn no larger than that
+    this.width = Math.min(this.width, this.gridster.positionXToPixels(cols) - this.margin);
+    this.height = Math.min(this.height, this.gridster.positionYToPixels(rows) - this.margin);
+    if (west) {
+      this.left = this.right - this.width;
+    }
+    if (north) {
+      this.top = this.bottom - this.height;
+    }
   }
 }

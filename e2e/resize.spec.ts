@@ -245,3 +245,24 @@ for (const newPush of [false, true]) {
     check('with no overlap', !overlaps(await items(page)).length, overlaps(await items(page)));
   });
 }
+
+for (const { name, start, by, size } of [
+  { name: 'into the last column', start: { x: 1, y: 0 }, by: { x: 2, y: 0 }, size: '3x1' },
+  { name: 'into the last row', start: { x: 0, y: 1 }, by: { x: 0, y: 1 }, size: '1x2' },
+  { name: 'taller in the last column', start: { x: 3, y: 0 }, by: { x: 0, y: 1 }, size: '1x2' },
+  { name: 'taller in the last column, with the pointer past the edge', start: { x: 3, y: 0 }, by: { x: 0.5, y: 1 }, size: '1x2' }
+]) {
+  test(`#1048: an item is resized ${name}`, async ({ page }) => {
+    await setup(page, fixedGrid({ minCols: 4, maxCols: 4, minRows: 3, maxRows: 3 }), [{ id: 1, ...start, cols: 1, rows: 1 }]);
+    const { rect } = await item(page, 1);
+    const x = rect.right - 3,
+      y = rect.bottom - 3;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by.x * 110, y + by.y * 110, { steps: 10 });
+    await page.mouse.up();
+    await settled(page);
+    const after = await item(page, 1);
+    check(`the item is ${size}`, `${after.cols}x${after.rows}` === size, after);
+  });
+}
