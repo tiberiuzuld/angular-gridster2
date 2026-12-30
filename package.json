@@ -72,7 +72,7 @@
     "lint-staged": "17.7.1",
     "prettier": "3.10.3",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.77.0",
+    "typescript-eslint": "8.79.0",
     "vitest": "5.1.2"
   },
   "commitlint": {
